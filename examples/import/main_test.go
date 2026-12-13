@@ -74,3 +74,30 @@ func Example_middleware() {
 	// shop users:import explicit workers true
 	// users.csv with 4 workers, tags []
 }
+
+// Example_bindings shows the parsed fields before an import service uses them.
+func Example_bindings() {
+	c := &Import{}
+	app := command.New("shop")
+	app.Add(c)
+	app.Streams(nil, io.Discard, io.Discard)
+	args := []string{
+		"import", "users.csv", "-b250", "--timeout", "2m", "--format", "json",
+		"-t", "staff,team", "--tag", "admin", "--dry-run=false",
+	}
+	if err := app.Run(context.Background(), args); err != nil {
+		panic(err)
+	}
+	fmt.Println(c.File, c.BatchSize, c.Timeout, c.Format)
+	fmt.Println(c.Tags, c.DryRun)
+	// Output:
+	// users.csv 250 2m0s json
+	// [staff team admin] false
+}
+
+// Example_inputName derives the spelling used by CLI tooling.
+func Example_inputName() {
+	fmt.Println(command.InputName("BatchSize"))
+	// Output:
+	// batch-size
+}

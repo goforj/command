@@ -76,20 +76,20 @@ Use `app.Root` when the executable runs a single command. Its name must match th
 
 ## API index
 
-| Task | Methods |
+| Task | API |
 | --- | --- |
-| [Define a command](#define-a-command) | `Name` · `Summary` · `Alias` · `Example` |
-| [Bind inputs](#bind-inputs) | `Arg` · `Flag` · `Short` · `Default` · `Env` · `In` |
-| [Group commands](#group-commands) | `Root` · `Add` · `Default` · `Version` |
-| [Choose a value](#choose-a-value) | `LookupEnv` · `Resolve` · `Source` · `Provided` |
-| [Combine flags](#combine-flags) | `OneOf` · `Requires` · `Conflicts` · `Sensitive` |
-| [Parse and validate](#parse-and-validate) | `Parse` · `Validate` · `UsageError` |
-| [Forward arguments](#forward-arguments) | `Passthrough` · `Args` |
-| [Wrap a handler](#wrap-a-handler) | `Use` · `Path` · `Context` |
-| [Capture output](#capture-output) | `Streams` · `Stdout` · `PrintError` |
-| [Customize help](#customize-help) | `Help` · `HelpFunc` · `HelpRenderer` |
-| [Inspect commands](#inspect-commands) | `Factory` · `Describe` · `Validate` |
-| [Suggest values](#suggest-values) | `Complete` · `CompletionScript` |
+| Define a command | [Name](#define-a-command) · [Summary](#define-a-command) · [Alias](#define-a-command) · [Example](#define-a-command) |
+| Bind inputs | [Arg](#read-a-file-name) · [Flag](#bind-inputs) · [Short](#set-defaults-and-choices) · [Default](#set-defaults-and-choices) · [Env](#choose-a-value) · [In](#set-defaults-and-choices) · [Separator](#input-rules) |
+| Group commands | [Root](#quick-start) · [Add](#group-commands) · [Default](#group-commands) · [Version](#group-commands) |
+| Choose a value | [LookupEnv](#choose-a-value) · [Resolve](#choose-a-value) · [Source](#choose-a-value) · [Provided](#wrap-a-handler) |
+| Combine flags | [OneOf](#combine-flags) · [Requires](#combine-flags) · [Conflicts](#combine-flags) · [Sensitive](#combine-flags) · [Counter](#combine-flags) · [Negatable](#combine-flags) |
+| Parse and validate | [Parse](#parse-and-validate) · [Validate](#parse-and-validate) · [UsageError](#parse-and-validate) |
+| Forward arguments | [Passthrough](#forward-arguments) · [Args](#forward-arguments) |
+| Wrap a handler | [Use](#wrap-a-handler) · [Path](#wrap-a-handler) · [Context](#wrap-a-handler) |
+| Capture output | [Streams](#capture-output) · [Stdout](#capture-output) · [PrintError](#capture-output) |
+| Customize help | [Help](#customize-help) · [HelpFunc](#customize-help) · [HelpRenderer](#customize-help) |
+| Inspect commands | [Factory](#inspect-commands) · [Describe](#inspect-commands) · [Validate](#inspect-commands) |
+| Suggest values | [Complete](#suggest-values) · [CompletionScript](#suggest-values) |
 
 ## Define a command
 
@@ -144,29 +144,91 @@ func main() {
 }
 ```
 
+## Bind inputs
+
+### Read a file name
+
+The first argument supplies the file name. Arguments are required by default.
+
+```go
+cmd.Arg(&c.File).Help("File to import")
+```
+
+Use Optional to let the caller omit the file. Use ExistingFile to reject a missing file.
+
+### Set defaults and choices
+
+The parser turns BatchSize into --batch-size. Both -b250 and --batch-size 250 override the default of 500.
+
+```go
+cmd.Flag(&c.BatchSize).Default(500).Short('b').Help("Users per batch")
+cmd.Flag(&c.Timeout).Default(30 * time.Second)
+cmd.Flag(&c.Format).Default("csv").In("csv", "json")
+```
+
+The timeout accepts Go durations such as 2m. Any format other than CSV or JSON stops the import before the handler runs.
+
+### Collect repeated flags
+
+Use a slice to collect values. The import command accepts both -t and --tag.
+
+```go
+cmd.Flag(&c.Tags).Name("tag").Alias("tags").Short('t')
+```
+
+The parser splits staff,team on the comma, then appends admin.
+
+
 ```console
 $ go run ./examples/import import users.csv -w8 -t staff,team --tag admin
 users.csv with 8 workers, tags [staff team admin]
 ```
 
-### Bind inputs
+<details>
+<summary>See the parsed values for a complete import</summary>
 
-The parser derives `--batch-size` from `BatchSize`. The import example uses `.Name("tag")` to keep the flag singular. Only bound fields become inputs. Tools can use `command.InputName("BatchSize")` to get the same spelling without the leading dashes.
 
-| Input | Result |
-| --- | --- |
-| `users.csv` | Sets the required positional argument `File` |
-| `-b250` or `--batch-size 250` | Sets `BatchSize` to `250` |
-| `--timeout 2m` | Sets `Timeout` to two minutes |
-| `--format yaml` | Fails before `Run` because `In` allows only `csv` and `json` |
-| `-t staff,team --tag admin` | Appends three entries to `Tags` |
-| `--dry-run=false` | Sets `DryRun` to `false` and counts as explicit input |
+```go
+c := &Import{}
+app := command.New("shop")
+app.Add(c)
+app.Streams(nil, io.Discard, io.Discard)
+args := []string{
+	"import", "users.csv", "-b250", "--timeout", "2m", "--format", "json",
+	"-t", "staff,team", "--tag", "admin", "--dry-run=false",
+}
+if err := app.Run(context.Background(), args); err != nil {
+	panic(err)
+}
+fmt.Println(c.File, c.BatchSize, c.Timeout, c.Format)
+fmt.Println(c.Tags, c.DryRun)
+// users.csv 250 2m0s json
+// [staff team admin] false
+```
 
-Arguments are required by default. Use `.Optional()` or a default to allow omission. Put a variadic argument last. Use `.ExistingFile()` when the file must exist.
+</details>
 
-Repeated scalar flags use the last value. Slices split on commas and maps split on semicolons between `key=value` pairs. Use `.Separator(0)` to keep each value intact.
+### Input rules
 
-Use `--offset=-2` for negative values. Built-in decoders handle named primitives, pointers, collections, durations, RFC 3339 timestamps, URLs, and types that implement `encoding.TextUnmarshaler`.
+- **Positional arguments** go in declaration order. Put a variadic argument last.
+- **Repeated flags** keep the last value for a scalar. Slices split on commas. Maps accept entries such as `region=us;team=ops`.
+- **Literal values** stay intact with `.Separator(0)`. Use the equals sign for negative numbers, as in `--offset=-2`.
+- **Explicit values** include `--dry-run=false`. Use [Provided](#wrap-a-handler) to distinguish false from an omitted flag.
+
+<details>
+<summary>Supported types and field names</summary>
+
+Only bound fields become inputs. The decoder handles named primitives, pointers, collections, durations, RFC 3339 timestamps, URLs, and types that implement encoding.TextUnmarshaler.
+
+Tools can derive the same flag names as the parser.
+
+
+```go
+fmt.Println(command.InputName("BatchSize"))
+// batch-size
+```
+
+</details>
 
 ## Group commands
 
@@ -209,7 +271,14 @@ if err := app.Run(context.Background(), nil); err != nil {
 
 ## Choose a value
 
-The command line wins over the environment, then configuration, then the field default. The [import test](examples/import/main_test.go) supplies a configuration value of `2`, sets `IMPORT_WORKERS` to `6`, then passes `-w8`.
+The parser uses the first available value in this order.
+
+1. Command-line flag
+2. Environment variable
+3. Configuration value
+4. Field default
+
+The [import test](examples/import/main_test.go) shows how each override changes the worker count.
 
 ```go
 app := command.New("shop")
@@ -235,7 +304,19 @@ run()      // users.csv with 6 workers, tags []
 run("-w8") // users.csv with 8 workers, tags []
 ```
 
-Inside `Run`, use `cmd.Source(&c.Workers)` to distinguish `SourceCLI`, `SourceEnv`, `SourceConfig`, `SourceDefault`, and `SourceUnset`. Use `cmd.Provided(&c.Workers)` when you only need to know whether the user passed the flag.
+Bind the environment variable in Define.
+
+```go
+cmd.Flag(&c.Workers).Default(4).Short('w').Env("IMPORT_WORKERS")
+```
+
+Inside Run, check the source of the winning value.
+
+```go
+if cmd.Source(&c.Workers) == command.SourceEnv {
+	fmt.Fprintln(cmd.Stdout(), "Using IMPORT_WORKERS")
+}
+```
 
 Use `.DefaultFunc` to create a fresh default when a field contains nested mutable values.
 
@@ -489,16 +570,13 @@ Use `command.CompletionScript("bash", "shop")` to generate a script for an execu
 
 ## Runnable examples
 
-Run these commands from a [repository checkout](https://github.com/goforj/command). The tests check each program's output and the Go examples above.
+- [Greet someone](examples/greet/main.go) with a positional argument and an optional flag.
+- [Import users](examples/import/main.go) with defaults, aliases, and repeated flags.
+- [Export a report](examples/export/main.go) with a custom parser and validation rules.
+- [Forward arguments](examples/forward/main.go) to another command.
+- [Customize help](examples/help/main.go) with a compact command list.
 
-```sh
-go run ./examples/greet Ada
-go run ./examples/import import --help
-go run ./examples/export export --file report.csv --no-header
-go run ./examples/forward forward -- git log --oneline
-go run ./examples/help --help
-go test ./examples/...
-```
+Run all five programs and check their output with `go test ./examples/...`.
 
 ## Development
 
