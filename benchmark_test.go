@@ -44,3 +44,20 @@ func BenchmarkRegistration(b *testing.B) {
 		})
 	}
 }
+
+// TestDispatchAllocations catches allocation regressions without relying on runner speed.
+func TestDispatchAllocations(t *testing.T) {
+	app := command.New("shop")
+	app.Add(&benchmarkCmd{name: "run"})
+	args := []string{"run", "-vw8", "--tag=a,b", "--output=json"}
+	ctx := t.Context()
+	allocs := testing.AllocsPerRun(100, func() {
+		if err := app.Run(ctx, args); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Logf("allocations per dispatch: %.0f", allocs)
+	if allocs > 48 {
+		t.Fatalf("dispatch used %.0f allocations, budget is 48", allocs)
+	}
+}

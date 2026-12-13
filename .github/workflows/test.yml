@@ -1,21 +1,123 @@
-name: test
-on: [push, pull_request]
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 8 * * 2'
+
 permissions:
   contents: read
+
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache-dependency-path: compatibility/go.sum
-      - run: go test ./...
-      - run: go test ./...
+      - name: Library and examples
+        run: go test -count=1 ./...
+      - name: Compare command behavior with Kong
+        run: go test -count=1 ./...
         working-directory: compatibility
-      - if: runner.os == 'Linux'
-        run: make check race fuzz
+      - name: Verify formatting, modules and README generation
+        if: runner.os == 'Linux'
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod tidy -diff
+          go -C compatibility mod tidy -diff
+          go vet ./...
+          go -C compatibility vet ./...
+          for pass in 1 2; do
+            make docs
+            git diff --exit-code -- README.md
+          done
+
+  coverage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Require 100% unit statement coverage
+        run: make coverage PROFILE=coverage.txt
+      - name: Upload unit coverage
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: coverage.txt
+          flags: unit
+          disable_search: true
+          fail_ci_if_error: true
+
+  race-and-fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: compatibility/go.sum
+      - run: make race
+      - run: make fuzz
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: compatibility/go.sum
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - run: govulncheck ./...
+      - run: govulncheck -test ./...
+        working-directory: compatibility
+
+  benchmarks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: compatibility/go.sum
+      - name: Track command registration, parsing and dispatch
+        shell: bash
+        run: |
+          make bench | tee benchmark.txt
+          {
+            echo '### Command benchmarks'
+            echo '```'
+            cat benchmark.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmarks-${{ github.sha }}
+          path: benchmark.txt
+          if-no-files-found: error
