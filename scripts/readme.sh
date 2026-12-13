@@ -27,7 +27,13 @@ cat <<'TEXT'
 
 ## Quick start
 
-This library uses Go 1.27 generic methods and the standard library. It has no tagged release yet. Try the [import example](examples/import/main.go) from a checkout.
+This library uses Go 1.27 generic methods and the standard library. Install it in your Go module.
+
+```sh
+go get goforj.dev/command@v0.1.0
+```
+
+To try the [import example](examples/import/main.go), run it from a checkout.
 
 ```sh
 git clone https://github.com/goforj/command.git
@@ -71,19 +77,52 @@ Use `app.Describe()` to inspect a detached command tree. A field marked `.Sensit
 
 ## Configure an application
 
-| Task | API |
+### Register commands
+
+| Task | Example |
 | --- | --- |
-| Register commands | `app.Add(&Import{})`, `app.Root(&Options{})`, `cmd.Add(&Child{})` |
-| Select a default child | `app.Default("status")` |
-| Add details to help | `cmd.Alias`, `cmd.Description`, `cmd.Group`, `cmd.Example` |
-| Bind an input | `cmd.Arg(&c.File)`, `cmd.Flag(&c.Workers)` |
-| Convert and check input | `.Parse(fn)`, `.Validate(fn)`, `.In("csv", "json")`, `.ExistingFile()` |
-| Constrain fields together | `cmd.Conflicts(&c.JSON, &c.Text)`, `cmd.Requires(&c.User, &c.Password)`, `cmd.OneOf(&c.File, &c.URL)` |
-| Read invocation state | `cmd.Context()`, `cmd.Provided(&c.Workers)`, `cmd.Source(&c.Workers)`, `cmd.Args()` |
-| Isolate I/O | `app.Streams(in, out, errOut)`, `app.LookupEnv(fn)`, `app.Resolve(fn)` |
-| Wrap a handler | `app.Use(middleware)` |
-| Render diagnostics | `app.ErrorRenderer(renderer)`, `app.PrintError(err)` |
-| Suggest values | `.Complete(fn)`, `app.Complete(ctx, words)`, `command.CompletionScript(shell, name)` |
+| Add a command | `app.Add(&Import{})` |
+| Set root options | `app.Root(&Options{})` |
+| Add a subcommand | `cmd.Add(&Child{})` |
+| Choose a default | `app.Default("status")` |
+
+Use `cmd.Alias` to give a command another name. Customize help with `cmd.Description`, `cmd.Group`, and `cmd.Example`.
+
+### Bind and validate inputs
+
+| Task | Example |
+| --- | --- |
+| Require a file | `cmd.Arg(&c.File).ExistingFile()` |
+| Set a default | `cmd.Flag(&c.Workers).Default(4)` |
+| Limit choices | `cmd.Flag(&c.Format).In("csv", "json")` |
+| Reject a combination | `cmd.Conflicts(&c.JSON, &c.Text)` |
+| Require a second field | `cmd.Requires(&c.User, &c.Password)` |
+| Require one source | `cmd.OneOf(&c.File, &c.URL)` |
+
+Chain `.Parse(fn)` to convert text into the field's Go type and `.Validate(fn)` to check the result. Use `.Complete(fn)` to suggest values.
+
+### Inside Run
+
+A `Run(cmd *command.Command) error` handler can inspect the current invocation.
+
+| Task | Example |
+| --- | --- |
+| Pass cancellation on | `cmd.Context()` |
+| Check for an explicit flag | `cmd.Provided(&c.Workers)` |
+| Find the value's source | `cmd.Source(&c.Workers)` |
+| Read the arguments | `cmd.Args()` |
+
+### Connect the application
+
+| Task | Example |
+| --- | --- |
+| Redirect streams | `app.Streams(in, out, errOut)` |
+| Read the environment | `app.LookupEnv(fn)` |
+| Read configuration | `app.Resolve(fn)` |
+| Wrap handlers | `app.Use(middleware)` |
+| Customize errors | `app.ErrorRenderer(renderer)` |
+| Print an error | `app.PrintError(err)` |
+| Request suggestions | `app.Complete(ctx, words)` |
 
 ### Input rules
 
