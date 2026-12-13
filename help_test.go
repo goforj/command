@@ -196,3 +196,20 @@ func TestHelpFunc(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestMetadataChain ensures every setter keeps the same command and its earlier declarations.
+func TestMetadataChain(t *testing.T) {
+	cmd := &Command{}
+	got := cmd.Name("users:import").Summary("Import users").
+		Alias("import").Group("Users").Description("Read a CSV file.").
+		Example("Import a file", "shop users:import users.csv").
+		Deprecated("Use users:sync").Hidden()
+	want := Help{
+		Name: "users:import", Summary: "Import users", Aliases: []string{"import"},
+		Group: "Users", Description: "Read a CSV file.", Hidden: true, Deprecated: "Use users:sync",
+		Examples: []Example{{Description: "Import a file", Command: "shop users:import users.csv"}},
+	}
+	if got != cmd || !reflect.DeepEqual(cmd.meta, want) {
+		t.Fatalf("chain returned %p, want %p with metadata %+v, got %+v", got, cmd, want, cmd.meta)
+	}
+}

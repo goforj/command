@@ -15,8 +15,7 @@ type Status struct{}
 
 // Define supplies the summary used in custom help.
 func (*Status) Define(cmd *command.Command) {
-	cmd.Name("status")
-	cmd.Summary("Check service health")
+	cmd.Name("status").Summary("Check service health")
 }
 
 // Run reports the example service's state.

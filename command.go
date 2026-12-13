@@ -44,29 +44,51 @@ type Command struct {
 }
 
 // Name sets the spelling used in help and on the command line.
-func (c *Command) Name(name string) { c.meta.Name = name }
+func (c *Command) Name(name string) *Command {
+	c.meta.Name = name
+	return c
+}
 
 // Summary supplies the one-line description shown in command lists.
-func (c *Command) Summary(text string) { c.meta.Summary = text }
+func (c *Command) Summary(text string) *Command {
+	c.meta.Summary = text
+	return c
+}
 
 // Alias accepts alternate spellings while preserving the canonical path.
-func (c *Command) Alias(names ...string) { c.meta.Aliases = append(c.meta.Aliases, names...) }
+func (c *Command) Alias(names ...string) *Command {
+	c.meta.Aliases = append(c.meta.Aliases, names...)
+	return c
+}
 
 // Description supplies expanded command help.
-func (c *Command) Description(text string) { c.meta.Description = text }
+func (c *Command) Description(text string) *Command {
+	c.meta.Description = text
+	return c
+}
 
 // Group places related commands together in help.
-func (c *Command) Group(name string) { c.meta.Group = name }
+func (c *Command) Group(name string) *Command {
+	c.meta.Group = name
+	return c
+}
 
 // Hidden omits this command from listings.
-func (c *Command) Hidden() { c.meta.Hidden = true }
+func (c *Command) Hidden() *Command {
+	c.meta.Hidden = true
+	return c
+}
 
 // Deprecated marks the command with migration advice.
-func (c *Command) Deprecated(message string) { c.meta.Deprecated = message }
+func (c *Command) Deprecated(message string) *Command {
+	c.meta.Deprecated = message
+	return c
+}
 
 // Example adds a runnable example to command help.
-func (c *Command) Example(description, command string) {
+func (c *Command) Example(description, command string) *Command {
 	c.meta.Examples = append(c.meta.Examples, Example{Description: description, Command: command})
+	return c
 }
 
 // Add registers nested commands. Parent flags are inherited by their children.

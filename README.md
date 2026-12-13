@@ -43,8 +43,7 @@ type Import struct {
 
 // Define keeps the public options beside the fields they populate.
 func (c *Import) Define(cmd *command.Command) {
-	cmd.Name("users:import")
-	cmd.Summary("Preview a user import")
+	cmd.Name("users:import").Summary("Preview a user import")
 	cmd.Alias("import")
 	cmd.Example("Preview a file", "shop import users.csv --dry-run")
 
@@ -145,7 +144,7 @@ Use `app.Describe()` to inspect a detached command tree. A field marked `.Sensit
 | Add a subcommand | `cmd.Add(&Child{})` |
 | Choose a default | `app.Default("status")` |
 
-Use `cmd.Alias` to give a command another name. Customize help with `cmd.Description`, `cmd.Group`, and `cmd.Example`.
+Chain `cmd.Name("users:import").Summary("Import users from a file")` to set the name and one-line summary shown in command lists. Use `cmd.Description` for longer help. You can also chain `Alias`, `Group`, `Example`, `Hidden`, and `Deprecated`.
 
 ### Bind and validate inputs
 
