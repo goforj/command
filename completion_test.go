@@ -50,6 +50,9 @@ func TestComplete(t *testing.T) {
 		{"inherited flags", []string{"d", "--r"}, []string{"--region"}},
 		{"long value", []string{"--format", "j"}, []string{"json"}},
 		{"alias value", []string{"--output", ""}, []string{"json", "text"}},
+		{"cluster value", []string{"-vf", "j"}, []string{"json"}},
+		{"cluster attached", []string{"-vfjson", "d", "a"}, []string{"api", "app"}},
+		{"cluster bool", []string{"-vv", "d", "a"}, []string{"api", "app"}},
 		{"short value", []string{"-f", "t"}, []string{"text"}},
 		{"inline value", []string{"--format=t"}, []string{"--format=text"}},
 		{"unknown inline", []string{"--unknown=a"}, nil},
@@ -78,8 +81,8 @@ func TestComplete(t *testing.T) {
 // TestCompleteDynamic ensures callbacks receive canonical paths and safe values survive filtering.
 func TestCompleteDynamic(t *testing.T) {
 	h := Help{Path: "tool run", Flags: []Input{{Name: "item", Choices: []string{"static"}}}}
-	dynamic := func(path, name string) []string {
-		if path != "tool run" || name != "item" {
+	dynamic := func(path, name string, positional bool) []string {
+		if positional || path != "tool run" || name != "item" {
 			t.Fatalf("callback: %q %q", path, name)
 		}
 		return []string{"static", "dynamic", "", "bad\nline", "bad\ttab", "bad\rreturn", "with space", "\x1bescape"}
@@ -89,7 +92,7 @@ func TestCompleteDynamic(t *testing.T) {
 		t.Fatalf("got %#v", got)
 	}
 	h.Flags[0].Sensitive = true
-	if got := complete(h, []string{"--item", ""}, func(string, string) []string { t.Fatal("sensitive callback called"); return nil }); len(got) != 0 {
+	if got := complete(h, []string{"--item", ""}, func(string, string, bool) []string { t.Fatal("sensitive callback called"); return nil }); len(got) != 0 {
 		t.Fatal(got)
 	}
 	h = Help{Args: []Input{{Name: "private", Hidden: true, Choices: []string{"secret"}}}}
@@ -133,5 +136,18 @@ func TestBashCompletionScript(t *testing.T) {
 	}
 	if string(output) != "<with space>\n<two>\n" {
 		t.Fatalf("%q", output)
+	}
+}
+
+// TestCompletionPassthrough ends parent flag suggestions at the same boundary as dispatch.
+func TestCompletionPassthrough(t *testing.T) {
+	h := Help{Flags: []Input{{Name: "root"}}, Args: []Input{{Name: "args", Variadic: true, Passthrough: true}}}
+	for _, words := range [][]string{{"child", "--r"}, {"--foreign", "--r"}, {"--", "--r"}, {"--root", "dir", "child", "--r"}} {
+		if got := complete(h, words, nil); len(got) != 0 {
+			t.Errorf("forwarded %v returned %v", words, got)
+		}
+	}
+	if got := complete(h, []string{"--root", "dir", "--r"}, nil); !reflect.DeepEqual(got, []string{"--root"}) {
+		t.Fatal(got)
 	}
 }

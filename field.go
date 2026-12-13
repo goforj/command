@@ -176,6 +176,9 @@ func (f *Field[T]) Complete(fn func(context.Context) []string) *Field[T] { f.b.c
 func (f *Field[T]) prepare(raw []string, source Source) (func(), error) {
 	var value T
 	var err error
+	if f.b.counter && source == SourceCLI {
+		raw = []string{strconv.Itoa(len(raw))}
+	}
 	switch {
 	case source == SourceUnset:
 	case source == SourceDefault:
@@ -186,9 +189,6 @@ func (f *Field[T]) prepare(raw []string, source Source) (func(), error) {
 	case f.parse != nil:
 		value, err = f.parse(raw[len(raw)-1])
 	default:
-		if f.b.counter && source == SourceCLI {
-			raw = []string{strconv.Itoa(len(raw))}
-		}
 		err = parseInto(&value, f.b, raw)
 	}
 	if err != nil {

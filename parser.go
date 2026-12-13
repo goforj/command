@@ -196,7 +196,7 @@ func (i *invocation) flag(args []string) (int, error) {
 		key = "-" + string(ch)
 		if key == "-h" {
 			i.help = true
-			return 1, nil
+			return len(args), nil
 		}
 		b := i.node.lookup[key]
 		if b == nil {

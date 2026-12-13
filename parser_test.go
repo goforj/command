@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -445,4 +446,22 @@ func FuzzParseTokens(f *testing.F) {
 			t.Fatalf("handler called %d times", p.Calls)
 		}
 	})
+}
+
+// TestCounterDecoder receives the occurrence count even with a custom integer decoder.
+func TestCounterDecoder(t *testing.T) {
+	p := &parseTestCommand{Configure: func(c *Command, p *parseTestCommand) { c.Flag(&p.Count).Short('v').Counter().Parse(strconv.Atoi) }}
+	a, _, _ := parseTestApp(p)
+	if err := a.Run(t.Context(), []string{"-vv", "--count"}); err != nil || p.Count != 3 {
+		t.Fatalf("count = %d, %v", p.Count, err)
+	}
+}
+
+// TestClusteredHelp stops scanning at help just like a standalone -h.
+func TestClusteredHelp(t *testing.T) {
+	p := &parseTestCommand{Configure: func(c *Command, p *parseTestCommand) { c.Flag(&p.Bool).Short('b') }}
+	a, out, _ := parseTestApp(p)
+	if err := a.Run(t.Context(), []string{"-bh", "--unknown"}); err != nil || p.Calls != 0 || out.Len() == 0 {
+		t.Fatalf("help = %q, calls = %d, %v", out, p.Calls, err)
+	}
 }

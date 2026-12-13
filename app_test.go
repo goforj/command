@@ -488,3 +488,108 @@ func TestDirectContext(t *testing.T) {
 		t.Fatal("cancellation escaped its scope")
 	}
 }
+
+// TestCompletionInputIdentity keeps positional and named suggestions separate even across command scopes.
+func TestCompletionInputIdentity(t *testing.T) {
+	root, child := &appTestCommand{}, &appTestCommand{}
+	root.declaration = func(c *Command) {
+		c.Flag(&root.A).Name("name").Sensitive().Complete(func(context.Context) []string { return []string{"private"} })
+	}
+	child.declaration = func(c *Command) {
+		c.Define("make", "")
+		c.Arg(&child.A).Name("name").Complete(func(context.Context) []string { return []string{"public"} })
+	}
+	a, _, _ := appTestApp(root)
+	a.Add(child)
+	got, err := a.Complete(t.Context(), []string{"make", ""})
+	if err != nil || !reflect.DeepEqual(got, []string{"public"}) {
+		t.Fatalf("positional suggestions = %v, %v", got, err)
+	}
+	got, err = a.Complete(t.Context(), []string{"make", "--name", ""})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("sensitive suggestions = %v, %v", got, err)
+	}
+}
+
+// TestCompletionDuringRun prevents callbacks from accessing fields while their command is active.
+func TestCompletionDuringRun(t *testing.T) {
+	root := &appTestCommand{}
+	a, _, _ := appTestApp(root)
+	root.execute = func(*Command) error {
+		if _, err := a.Complete(t.Context(), nil); !errors.Is(err, ErrBusy) {
+			t.Errorf("completion while running = %v", err)
+		}
+		return nil
+	}
+	if err := a.Run(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := a.Complete(ctx, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled completion = %v", err)
+	}
+}
+
+// TestCompletionSameName exercises the shell protocol for both registration orders.
+func TestCompletionSameName(t *testing.T) {
+	for _, flagFirst := range []bool{false, true} {
+		child := &appTestCommand{}
+		child.declaration = func(c *Command) {
+			c.Define("make:command", "")
+			c.Alias("make")
+			flag := func() {
+				c.Flag(&child.A).Name("name").Short('n').Alias("override").Complete(func(context.Context) []string { return []string{"flag"} })
+			}
+			if flagFirst {
+				flag()
+			}
+			c.Arg(&child.B).Name("name").Complete(func(context.Context) []string { return []string{"argument"} })
+			if !flagFirst {
+				flag()
+			}
+		}
+		a, out, _ := appTestApp(nil)
+		a.Add(child)
+		for _, test := range []struct {
+			words []string
+			want  string
+		}{
+			{[]string{"make", ""}, "argument"},
+			{[]string{"make:command", "--name", ""}, "flag"},
+			{[]string{"make", "--override=f"}, "--override=flag"},
+			{[]string{"make", "-n", "f"}, "flag"},
+			{[]string{"make", "--name", "example", "a"}, "argument"},
+			{[]string{"make", "example", "--name", ""}, "flag"},
+		} {
+			out.Reset()
+			if err := a.Run(t.Context(), append([]string{"__complete"}, test.words...)); err != nil || out.String() != test.want+"\n" {
+				t.Fatalf("flag first %t, words %v: %q, %v", flagFirst, test.words, out, err)
+			}
+		}
+	}
+}
+
+// FuzzCompletionPrivacy checks that no input spelling can trigger a private value callback.
+func FuzzCompletionPrivacy(f *testing.F) {
+	for _, seed := range []string{"", "--name ", "--name=", "-n ", "--hidden ", "-- ", "-vn ", "--name v ", "--override="} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, line string) {
+		if len(line) > 512 {
+			return
+		}
+		root := &appTestCommand{}
+		root.declaration = func(c *Command) {
+			private := func(context.Context) []string { t.Fatal("private completion called"); return nil }
+			c.Flag(&root.A).Name("name").Short('n').Alias("override").Sensitive().Complete(private)
+			c.Flag(&root.Tail).Name("hidden").Hidden().Complete(private)
+			c.Flag(&root.Enabled).Short('v')
+			c.Arg(&root.B).Name("name").In("public")
+		}
+		a, _, _ := appTestApp(root)
+		if _, err := a.Complete(t.Context(), strings.Split(line, " ")); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

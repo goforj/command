@@ -173,17 +173,30 @@ func declare(owner Signature) *Command {
 // ErrBusy prevents concurrent writes to shared command receivers.
 var ErrBusy = errors.New("command already running on shared receivers, use Factory for concurrent calls")
 
-// Run parses args without the executable name. It returns errors to the caller.
-func (a *App) Run(ctx context.Context, args []string) error {
+// acquire guards callbacks as well as field writes because both may access a registered receiver.
+func (a *App) acquire(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if a.root != nil || len(a.entries) > 0 {
-		if !a.busy.CompareAndSwap(false, true) {
-			return ErrBusy
-		}
-		defer a.busy.Store(false)
+	if (a.root != nil || len(a.entries) > 0) && !a.busy.CompareAndSwap(false, true) {
+		return ErrBusy
 	}
+	return nil
+}
+
+// release leaves factory-only apps independent of the shared receiver lock.
+func (a *App) release() {
+	if a.root != nil || len(a.entries) > 0 {
+		a.busy.Store(false)
+	}
+}
+
+// Run parses args without the executable name. It returns errors to the caller.
+func (a *App) Run(ctx context.Context, args []string) error {
+	if err := a.acquire(ctx); err != nil {
+		return err
+	}
+	defer a.release()
 	n, err := a.model()
 	if err != nil {
 		return err
@@ -201,7 +214,12 @@ func (a *App) Run(ctx context.Context, args []string) error {
 }
 
 // Complete returns candidates for the last argument, including an empty prefix.
+// Like Run, it returns ErrBusy when shared receivers are in use.
 func (a *App) Complete(ctx context.Context, words []string) ([]string, error) {
+	if err := a.acquire(ctx); err != nil {
+		return nil, err
+	}
+	defer a.release()
 	n, err := a.model()
 	if err != nil {
 		return nil, err
@@ -211,13 +229,13 @@ func (a *App) Complete(ctx context.Context, words []string) ([]string, error) {
 
 // suggestions resolves a callback only for the requested input.
 func suggestions(ctx context.Context, n *node, words []string) []string {
-	return complete(n.help(), words, func(path, name string) []string {
+	return complete(n.help(), words, func(path, name string, positional bool) []string {
 		selected := n
 		for _, part := range strings.Fields(path)[1:] {
 			selected = selected.children[part]
 		}
 		for _, b := range selected.inputs {
-			if b.Name == name && b.complete != nil {
+			if b.arg == positional && b.Name == name && b.complete != nil {
 				return b.complete(ctx)
 			}
 		}

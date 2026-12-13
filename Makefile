@@ -25,6 +25,7 @@ bench:
 
 fuzz:
 	go test -run '^$$' -fuzz '^FuzzParseTokens$$' -fuzztime 15s .
+	go test -run '^$$' -fuzz '^FuzzCompletionPrivacy$$' -fuzztime 15s .
 
 docs:
 	sh scripts/readme.sh

@@ -55,8 +55,11 @@ compdef %[2]s %[1]s
 	}
 }
 
+// completionLookup distinguishes flags from positional arguments with the same public name.
+type completionLookup func(path, name string, positional bool) []string
+
 // complete resolves the selected command before completing the final word.
-func complete(h Help, words []string, dynamic func(path, name string) []string) []string {
+func complete(h Help, words []string, dynamic completionLookup) []string {
 	prefix := ""
 	if len(words) > 0 {
 		prefix, words = words[len(words)-1], words[:len(words)-1]
@@ -74,9 +77,13 @@ func complete(h Help, words []string, dynamic func(path, name string) []string) 
 			literal = true
 			continue
 		}
-		if !literal && strings.HasPrefix(word, "-") {
-			name, _, inline := strings.Cut(word, "=")
-			if input := completionFlag(flags, name); input != nil && !input.Bool && !inline {
+		pass := positional < len(h.Args) && h.Args[positional].Passthrough
+		if !literal && len(word) > 1 && strings.HasPrefix(word, "-") {
+			input, inline := consumedFlag(flags, word)
+			if input == nil && pass {
+				return nil
+			}
+			if input != nil && !input.Bool && !inline {
 				pending = input
 			}
 			continue
@@ -95,15 +102,18 @@ func complete(h Help, words []string, dynamic func(path, name string) []string) 
 				continue
 			}
 		}
+		if pass {
+			return nil
+		}
 		positional++
 	}
 	if pending != nil {
-		return completionValues(h.Path, *pending, prefix, dynamic)
+		return completionValues(h.Path, *pending, prefix, false, dynamic)
 	}
 	if !literal && strings.HasPrefix(prefix, "-") {
 		if name, value, inline := strings.Cut(prefix, "="); inline {
 			if input := completionFlag(flags, name); input != nil && !input.Bool {
-				values := completionValues(h.Path, *input, value, dynamic)
+				values := completionValues(h.Path, *input, value, false, dynamic)
 				for i := range values {
 					values[i] = name + "=" + values[i]
 				}
@@ -138,11 +148,27 @@ func complete(h Help, words []string, dynamic func(path, name string) []string) 
 	}
 	for i, input := range h.Args {
 		if positional == i || input.Variadic && positional >= i {
-			candidates = append(candidates, completionValues(h.Path, input, prefix, dynamic)...)
+			candidates = append(candidates, completionValues(h.Path, input, prefix, true, dynamic)...)
 			break
 		}
 	}
 	return completionCandidates(candidates, prefix)
+}
+
+// consumedFlag follows short clusters until the first flag that takes a value.
+func consumedFlag(flags []Input, word string) (*Input, bool) {
+	name, _, inline := strings.Cut(word, "=")
+	if strings.HasPrefix(word, "--") {
+		return completionFlag(flags, name), inline
+	}
+	var input *Input
+	for index, ch := range name[1:] {
+		input = completionFlag(flags, "-"+string(ch))
+		if input == nil || !input.Bool {
+			return input, inline || len(name) > 1+index+len(string(ch))
+		}
+	}
+	return input, inline
 }
 
 // completionFlag resolves long aliases and short names with child flags taking precedence.
@@ -162,13 +188,13 @@ func completionFlag(flags []Input, name string) *Input {
 }
 
 // completionValues keeps private inputs out of both static and dynamic suggestions.
-func completionValues(path string, input Input, prefix string, dynamic func(path, name string) []string) []string {
+func completionValues(path string, input Input, prefix string, positional bool, dynamic completionLookup) []string {
 	if input.Hidden || input.Sensitive {
 		return nil
 	}
 	candidates := append([]string(nil), input.Choices...)
 	if dynamic != nil {
-		candidates = append(candidates, dynamic(path, input.Name)...)
+		candidates = append(candidates, dynamic(path, input.Name, positional)...)
 	}
 	return completionCandidates(candidates, prefix)
 }
