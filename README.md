@@ -12,23 +12,90 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-385168" alt="MIT license"></a>
 </p>
 
+[Quick start](#quick-start) · [API index](#api-index) · [Runnable examples](#runnable-examples) · [Go reference](https://pkg.go.dev/goforj.dev/command)
+
 ## Quick start
 
-This library uses Go 1.27 generic methods and the standard library. Install it in your Go module.
+Install the package in a Go 1.27 or later module. It depends only on the standard library.
 
 ```sh
-go get goforj.dev/command@v0.1.0
+go get goforj.dev/command
 ```
 
-To try the [import example](examples/import/main.go), run it from a checkout.
+Save this [single-command CLI](examples/greet/main.go) as `main.go`. The first argument fills `Name`. The `-m` flag overrides the default greeting.
 
-```sh
-git clone https://github.com/goforj/command.git
-cd command
-go run ./examples/import import --help
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"goforj.dev/command"
+)
+
+// Greeting binds the recipient and an optional greeting.
+type Greeting struct {
+	Name    string
+	Message string
+}
+
+// Define keeps each flag beside its destination field.
+func (g *Greeting) Define(cmd *command.Command) {
+	cmd.Name("greet").Summary("Greet someone")
+	cmd.Arg(&g.Name)
+	cmd.Flag(&g.Message).Short('m').Default("Hello")
+}
+
+// Run uses the values after parsing succeeds.
+func (g *Greeting) Run() error {
+	fmt.Printf("%s, %s!\n", g.Message, g.Name)
+	return nil
+}
+
+// main handles errors at the process boundary.
+func main() {
+	app := command.New("greet")
+	app.Root(&Greeting{})
+	if err := app.Run(context.Background(), os.Args[1:]); err != nil {
+		_ = app.PrintError(err)
+		os.Exit(1)
+	}
+}
 ```
 
-The parser derives `--batch-size` from `BatchSize`. Tools that read Go source can use `command.InputName("BatchSize")` to get the same spelling. Use `.Name("batch-size")` to preserve the public spelling if you rename the field.
+```console
+$ go run . Ada -m Welcome
+Welcome, Ada!
+$ go run . Ada
+Hello, Ada!
+```
+
+Use `app.Root` when the executable runs a single command. Its name must match the name passed to `command.New`.
+
+## API index
+
+| Task | Methods |
+| --- | --- |
+| [Define a command](#define-a-command) | `Name` · `Summary` · `Alias` · `Example` |
+| [Bind inputs](#bind-inputs) | `Arg` · `Flag` · `Short` · `Default` · `Env` · `In` |
+| [Group commands](#group-commands) | `Root` · `Add` · `Default` · `Version` |
+| [Choose a value](#choose-a-value) | `LookupEnv` · `Resolve` · `Source` · `Provided` |
+| [Combine flags](#combine-flags) | `OneOf` · `Requires` · `Conflicts` · `Sensitive` |
+| [Parse and validate](#parse-and-validate) | `Parse` · `Validate` · `UsageError` |
+| [Forward arguments](#forward-arguments) | `Passthrough` · `Args` |
+| [Wrap a handler](#wrap-a-handler) | `Use` · `Path` · `Context` |
+| [Capture output](#capture-output) | `Streams` · `Stdout` · `PrintError` |
+| [Customize help](#customize-help) | `Help` · `HelpFunc` · `HelpRenderer` |
+| [Inspect commands](#inspect-commands) | `Factory` · `Describe` · `Validate` |
+| [Suggest values](#suggest-values) | `Complete` · `CompletionScript` |
+
+## Define a command
+
+Run the remaining examples from a [checkout](https://github.com/goforj/command) of this repository.
+
+The [import command](examples/import/main.go) accepts both `shop users:import` and `shop import`. Bind each input to an exported field in `Define`.
 
 ```go
 type Import struct {
@@ -47,37 +114,22 @@ func (c *Import) Define(cmd *command.Command) {
 	cmd.Alias("import")
 	cmd.Example("Preview a file", "shop import users.csv --dry-run")
 
-	cmd.Arg(&c.File).Required().Help("File to import")
+	cmd.Arg(&c.File).Help("File to import")
 
 	cmd.Flag(&c.BatchSize).Default(500).Short('b').Help("Users per batch")
 	cmd.Flag(&c.Workers).Default(4).Short('w').Env("IMPORT_WORKERS")
 	cmd.Flag(&c.Timeout).Default(30 * time.Second)
 	cmd.Flag(&c.Format).Default("csv").In("csv", "json")
-	cmd.Flag(&c.Tags).Short('t')
+	cmd.Flag(&c.Tags).Name("tag").Alias("tags").Short('t')
 	cmd.Flag(&c.DryRun).Help("Preview without saving")
 }
-
 ```
 
-The handler reads the parsed fields directly. Call `cmd.Context()` to pass cancellation to a service.
-
-## API
-
-| Group | Functions |
-| --- | --- |
-| Inputs | [Name, Summary, Arg, Flag](#quick-start) |
-| Execution | [New, Add, Run, PrintError](#new-add-run-and-printerror) |
-| Help | [HelpFunc](#helpfunc) |
-
-### New, Add, Run, and PrintError
-
-Use `Run() error` when you only need fields. Use `Run(context.Context) error` for cancellable work or `Run(*command.Command) error` to read invocation metadata and streams.
+Read the fields in `Run`. Use `app.Add` to register the command alongside other commands.
 
 ```go
-// Run writes through the invocation so a caller can capture the preview.
 func (c *Import) Run(cmd *command.Command) error {
-	_, err := fmt.Fprintf(cmd.Stdout(), "%s (%s) with %d workers, batch size %d, timeout %s, tags %v, dry run %t\n",
-		c.File, c.Format, c.Workers, c.BatchSize, c.Timeout, c.Tags, c.DryRun)
+	_, err := fmt.Fprintf(cmd.Stdout(), "%s with %d workers, tags %v\n", c.File, c.Workers, c.Tags)
 	return err
 }
 
@@ -93,36 +145,289 @@ func main() {
 ```
 
 ```console
-$ go run ./examples/import import users.csv -w8 -t staff,team --dry-run
-users.csv (csv) with 8 workers, batch size 500, timeout 30s, tags [staff team], dry run true
+$ go run ./examples/import import users.csv -w8 -t staff,team --tag admin
+users.csv with 8 workers, tags [staff team admin]
 ```
 
-### HelpFunc
+### Bind inputs
 
-Use `app.Help(command.HelpOptions{ShowDefaults: true, Width: 100})` to select visibility and layout. Use `app.HelpFunc` or `app.HelpRenderer` to replace the layout. The [custom help example](examples/help/main.go) prints only the command names and summaries.
+The parser derives `--batch-size` from `BatchSize`. The import example uses `.Name("tag")` to keep the flag singular. Only bound fields become inputs. Tools can use `command.InputName("BatchSize")` to get the same spelling without the leading dashes.
+
+| Input | Result |
+| --- | --- |
+| `users.csv` | Sets the required positional argument `File` |
+| `-b250` or `--batch-size 250` | Sets `BatchSize` to `250` |
+| `--timeout 2m` | Sets `Timeout` to two minutes |
+| `--format yaml` | Fails before `Run` because `In` allows only `csv` and `json` |
+| `-t staff,team --tag admin` | Appends three entries to `Tags` |
+| `--dry-run=false` | Sets `DryRun` to `false` and counts as explicit input |
+
+Arguments are required by default. Use `.Optional()` or a default to allow omission. Put a variadic argument last. Use `.ExistingFile()` when the file must exist.
+
+Repeated scalar flags use the last value. Slices split on commas and maps split on semicolons between `key=value` pairs. Use `.Separator(0)` to keep each value intact.
+
+Use `--offset=-2` for negative values. Built-in decoders handle named primitives, pointers, collections, durations, RFC 3339 timestamps, URLs, and types that implement `encoding.TextUnmarshaler`.
+
+## Group commands
+
+Use `cmd.Add` in a parent definition to group related commands. This [example](examples/help/main_test.go) puts [Status](examples/help/main.go) under `shop services`. Parent flags are available to children. Declare positional arguments on the child.
 
 ```go
-func main() {
-	app := command.New("shop")
-	app.Add(&Status{})
-	app.HelpFunc(func(w io.Writer, h command.Help) error {
-		if len(h.Commands) == 0 {
-			_, err := fmt.Fprintf(w, "%s  %s\n", h.Path, h.Summary)
+type Services struct{}
+
+// Define makes status available as shop services status.
+func (*Services) Define(cmd *command.Command) {
+	cmd.Name("services").Summary("Inspect services")
+	cmd.Add(&Status{})
+}
+```
+
+```go
+app := command.New("shop")
+app.Add(&Services{})
+app.Version("1.0.0")
+
+args := []string{"services", "status"}
+if err := app.Run(context.Background(), args); err != nil {
+	panic(err)
+}
+// Ready
+```
+
+To run `status` when the user types only `shop`, register it directly on the app and set a default.
+
+```go
+app := command.New("shop")
+app.Add(&Status{})
+app.Default("status")
+
+if err := app.Run(context.Background(), nil); err != nil {
+	panic(err)
+}
+// Ready
+```
+
+## Choose a value
+
+The command line wins over the environment, then configuration, then the field default. The [import test](examples/import/main_test.go) supplies a configuration value of `2`, sets `IMPORT_WORKERS` to `6`, then passes `-w8`.
+
+```go
+app := command.New("shop")
+app.Add(&Import{})
+workers := ""
+app.LookupEnv(func(key string) (string, bool) {
+	return workers, key == "IMPORT_WORKERS" && workers != ""
+})
+app.Resolve(func(path, name string) (string, bool) {
+	return "2", path == "shop users:import" && name == "workers"
+})
+
+ctx := context.Background()
+run := func(extra ...string) {
+	args := append([]string{"import", "users.csv"}, extra...)
+	if err := app.Run(ctx, args); err != nil {
+		panic(err)
+	}
+}
+run() // users.csv with 2 workers, tags []
+workers = "6"
+run()      // users.csv with 6 workers, tags []
+run("-w8") // users.csv with 8 workers, tags []
+```
+
+Inside `Run`, use `cmd.Source(&c.Workers)` to distinguish `SourceCLI`, `SourceEnv`, `SourceConfig`, `SourceDefault`, and `SourceUnset`. Use `cmd.Provided(&c.Workers)` when you only need to know whether the user passed the flag.
+
+Use `.DefaultFunc` to create a fresh default when a field contains nested mutable values.
+
+## Combine flags
+
+The [export command](examples/export/main.go) accepts one destination. A URL requires a token. A file rejects one.
+
+```go
+func (c *Export) Define(cmd *command.Command) {
+	cmd.Name("export").Summary("Preview a report export")
+	cmd.Flag(&c.File).Path()
+	cmd.Flag(&c.URL)
+	cmd.Flag(&c.Token).Sensitive()
+
+	cmd.OneOf(&c.File, &c.URL)
+	cmd.Requires(&c.URL, &c.Token)
+	cmd.Conflicts(&c.File, &c.Token)
+
+	cmd.Flag(&c.Limit).Default(100).Parse(parseLimit).Validate(positive)
+	cmd.Flag(&c.Verbose).Short('v').Counter()
+	cmd.Flag(&c.Header).Default(true).Negatable()
+	cmd.Flag(&c.Columns).Separator(':').Complete(columns)
+}
+```
+
+```console
+$ go run ./examples/export export --file report.csv --limit 1_000 --columns name:email --no-header -vv
+Rows 1000, columns [name email], header false, verbosity 2
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--limit 1_000` | The custom parser returns `1000` |
+| `--columns name:email` | `Separator(':')` splits the two columns |
+| `--no-header` | `Negatable()` lets the caller turn off the default |
+| `-vv` | `Counter()` increments the verbosity twice |
+
+Cross-field rules count values from flags, the environment, and configuration. Defaults do not count.
+
+`Sensitive()` hides defaults and choices from help, completion, and parser diagnostics. Your handler still receives the token. Avoid logging raw arguments.
+
+## Parse and validate
+
+`Parse` converts text to the field's Go type. `Validate` checks the result. The parser assigns fields only after all inputs pass.
+
+```go
+func parseLimit(text string) (int, error) {
+	return strconv.Atoi(strings.ReplaceAll(text, "_", ""))
+}
+
+// positive rejects an empty report.
+func positive(limit int) error {
+	if limit < 1 {
+		return errors.New("limit must be positive")
+	}
+	return nil
+}
+```
+
+A failed check returns a [usage error](examples/export/main_test.go). The executable chooses whether to print it and which exit code to return.
+
+```go
+app := command.New("shop")
+app.Add(&Export{})
+
+args := []string{"export", "--file", "report.csv", "--limit", "0"}
+err := app.Run(context.Background(), args)
+var usage *command.UsageError
+if errors.As(err, &usage) {
+	fmt.Println(usage)
+	fmt.Println("Exit code", usage.ExitCode())
+}
+// shop export: --limit: limit must be positive
+// Exit code 2
+```
+
+## Forward arguments
+
+A wrapper can leave the remaining arguments untouched with `Passthrough()`. The [forwarding example](examples/forward/main.go) preserves the `--` delimiter.
+
+```go
+type Forward struct {
+	Args []string
+}
+
+// Define leaves the trailing arguments for the target program.
+func (c *Forward) Define(cmd *command.Command) {
+	cmd.Name("forward")
+	cmd.Arg(&c.Args).Passthrough()
+}
+
+// Run prints the arguments without executing the program.
+func (c *Forward) Run() error {
+	fmt.Println(c.Args)
+	return nil
+}
+```
+
+```console
+$ go run ./examples/forward forward -- git log --oneline
+[-- git log --oneline]
+```
+
+Use `cmd.Args()` inside a handler to inspect the positional arguments, including any forwarded tail.
+
+## Wrap a handler
+
+Middleware runs after validation. The [import middleware](examples/import/main_test.go) reports the canonical path even when the caller uses an alias.
+
+```go
+app := command.New("shop")
+c := &Import{}
+app.Add(c)
+app.Use(func(next command.Handler) command.Handler {
+	return func(ctx context.Context, cmd *command.Command) error {
+		fmt.Println(cmd.Path(), "explicit workers", cmd.Provided(&c.Workers))
+		return next(ctx, cmd)
+	}
+})
+
+args := []string{"import", "users.csv", "--workers=4"}
+if err := app.Run(context.Background(), args); err != nil {
+	panic(err)
+}
+// shop users:import explicit workers true
+// users.csv with 4 workers, tags []
+```
+
+| Handler | Use it when you need |
+| --- | --- |
+| `Run() error` | Parsed fields only |
+| `Run(context.Context) error` | Cancellation or a deadline |
+| `Run(*command.Command) error` | Streams, input sources, or `cmd.Context()` |
+
+## Capture output
+
+Write to `cmd.Stdout()` so [tests](examples/import/main_test.go) can capture output without replacing process streams.
+
+```go
+var out bytes.Buffer
+app := command.New("shop")
+app.Add(&Import{})
+app.Streams(nil, &out, io.Discard)
+
+args := []string{"import", "users.csv", "-w2", "--tag", "staff"}
+if err := app.Run(context.Background(), args); err != nil {
+	panic(err)
+}
+fmt.Print(out.String())
+// users.csv with 2 workers, tags [staff]
+```
+
+`app.Run` returns errors to the caller. Use `app.PrintError(err)` to write to the configured error stream. Install an `app.ErrorRenderer` to customize diagnostics.
+
+## Customize help
+
+The built-in renderer uses the arguments, flags, and defaults you declared. Run the [greeting example](examples/greet/main.go) with `--help`.
+
+```console
+$ go run ./examples/greet --help
+Greet someone
+
+Usage:
+  greet [flags] <name>
+
+Arguments:
+  name  required
+
+Flags:
+  -h, --help             Show help
+  -m, --message <value>  default: Hello
+```
+
+Use `Summary` for command lists and `Description` for longer help. Set `app.Help(command.HelpOptions{ShowDefaults: true, Width: 100})` to tune the built-in layout.
+
+The [custom renderer](examples/help/main.go) calls `app.HelpFunc(renderHelp)` to print a compact list. Use `HelpRenderer` to share a renderer across applications.
+
+```go
+func renderHelp(w io.Writer, h command.Help) error {
+	if len(h.Commands) == 0 {
+		_, err := fmt.Fprintf(w, "%s  %s\n", h.Path, h.Summary)
+		return err
+	}
+	for _, child := range h.Commands {
+		if child.Hidden {
+			continue
+		}
+		if _, err := fmt.Fprintf(w, "%-16s %s\n", child.Name, child.Summary); err != nil {
 			return err
 		}
-		for _, child := range h.Commands {
-			if !child.Hidden {
-				if _, err := fmt.Fprintf(w, "%-16s %s\n", child.Name, child.Summary); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
-	if err := app.Run(context.Background(), os.Args[1:]); err != nil {
-		_ = app.PrintError(err)
-		os.Exit(1)
 	}
+	return nil
 }
 ```
 
@@ -131,84 +436,77 @@ $ go run ./examples/help --help
 status           Check service health
 ```
 
-Use `app.Describe()` to inspect a detached command tree. A field marked `.Sensitive()` omits its default and choices from this tree, completions, and parser diagnostics. Your handler still receives the value. Avoid printing raw arguments when they can contain secrets.
+## Inspect commands
 
-## Configure an application
+`app.Describe()` returns a detached command tree. [Tooling](examples/help/main_test.go) can use it to suggest names without executing handlers or dynamic callbacks.
 
-### Register commands
+```go
+app := command.New("shop")
+app.Factory(func() *Status { return &Status{} })
 
-| Task | Example |
-| --- | --- |
-| Add a command | `app.Add(&Import{})` |
-| Set root options | `app.Root(&Options{})` |
-| Add a subcommand | `cmd.Add(&Child{})` |
-| Choose a default | `app.Default("status")` |
+help, err := app.Describe()
+if err != nil {
+	panic(err)
+}
+for _, child := range help.Commands {
+	fmt.Println(child.Path, child.Summary)
+}
+fmt.Println(help.Complete([]string{"st"}))
+// shop status Check service health
+// [status]
+```
 
-Chain `cmd.Name("users:import").Summary("Import users from a file")` to set the name and one-line summary shown in command lists. Use `cmd.Description` for longer help. You can also chain `Alias`, `Group`, `Example`, `Hidden`, and `Deprecated`.
+Finish registration before calling `Validate`, `Describe`, `Complete`, or `Run`. Use `app.Validate()` to catch invalid definitions at startup.
 
-### Bind and validate inputs
+- `Add` and `Root` reuse receivers. Overlapping runs return `command.ErrBusy`.
+- For concurrent runs, register only factories. Each invocation gets fresh receivers. Shared streams and dependencies must support concurrent use.
+- Keep factories and definitions free of side effects. Help and completion also build the command tree.
 
-| Task | Example |
-| --- | --- |
-| Require a file | `cmd.Arg(&c.File).ExistingFile()` |
-| Set a default | `cmd.Flag(&c.Workers).Default(4)` |
-| Limit choices | `cmd.Flag(&c.Format).In("csv", "json")` |
-| Reject a combination | `cmd.Conflicts(&c.JSON, &c.Text)` |
-| Require a second field | `cmd.Requires(&c.User, &c.Password)` |
-| Require one source | `cmd.OneOf(&c.File, &c.URL)` |
+## Suggest values
 
-Chain `.Parse(fn)` to convert text into the field's Go type and `.Validate(fn)` to check the result. Use `.Complete(fn)` to suggest values.
+The export command binds `.Complete(columns)` to `--columns`. The callback supplies candidates and the last word filters them by prefix.
 
-### Inside Run
+```go
+func columns(context.Context) []string {
+	return []string{"name", "email", "created"}
+}
+```
 
-A `Run(cmd *command.Command) error` handler can inspect the current invocation.
+```go
+app := command.New("shop")
+app.Add(&Export{})
 
-| Task | Example |
-| --- | --- |
-| Pass cancellation on | `cmd.Context()` |
-| Check for an explicit flag | `cmd.Provided(&c.Workers)` |
-| Find the value's source | `cmd.Source(&c.Workers)` |
-| Read the arguments | `cmd.Args()` |
+words := []string{"export", "--columns", "e"}
+values, err := app.Complete(context.Background(), words)
+if err != nil {
+	panic(err)
+}
+fmt.Println(values)
+// [email]
+```
 
-### Connect the application
+Use `command.CompletionScript("bash", "shop")` to generate a script for an executable named `shop` on your PATH. The supported shells are `bash`, `zsh`, `fish`, and `powershell`. The scripts call the reserved `__complete` command.
 
-| Task | Example |
-| --- | --- |
-| Redirect streams | `app.Streams(in, out, errOut)` |
-| Read the environment | `app.LookupEnv(fn)` |
-| Read configuration | `app.Resolve(fn)` |
-| Wrap handlers | `app.Use(middleware)` |
-| Customize errors | `app.ErrorRenderer(renderer)` |
-| Print an error | `app.PrintError(err)` |
-| Request suggestions | `app.Complete(ctx, words)` |
-| Suggest from metadata without callbacks | `help.Complete(words)` |
+## Runnable examples
 
-### Input rules
+Run these commands from a [repository checkout](https://github.com/goforj/command). The tests check each program's output and the Go examples above.
 
-- Declare exported fields on the receiver or on embedded value structs. The library exposes only the fields you bind. Registration uses reflection to infer names.
-- Positional arguments are required unless you call `.Optional()` or supply a default. Declare a variadic argument last. A parent can declare flags for its children. Keep positional arguments on leaves.
-- The CLI takes precedence over the environment, configuration, and defaults, in that order. The parser converts the winning value and validates all inputs before it assigns any fields. Failed input leaves existing fields untouched.
-- `Provided` reports an explicit CLI value, including `--enabled=false`. Cross-field rules count CLI, environment, and configuration values. A default never counts as explicit input.
-- Repeated scalar flags use the last value. Slices split on commas and maps accept semicolon-separated `key=value` entries. Use `.Separator(0)` to disable splitting. Use `cmd.Arg(&c.Args).Passthrough()` for a raw `[]string` tail, including the `--` delimiter.
-- Use `--workers=-2` for a negative value. Use `.Counter()` to count short flags such as `-vvv`, and `.Negatable()` for boolean flags such as `--no-color`.
-- The decoder accepts named primitives, pointers, collections, durations, RFC 3339 times, URLs, and `encoding.TextUnmarshaler`. Custom scalar parsers receive the last supplied value. Use `.DefaultFunc` for defaults with nested mutable state.
-
-### Lifecycle and errors
-
-Finish registration before calling `Validate`, `Describe`, `Complete`, or `Run`. Keep definitions and factories free of side effects. Help and completion build definitions without executing handlers.
-
-`app.Add` and `app.Root` reuse your receivers. Overlapping runs on these apps return `command.ErrBusy`. For concurrent runs, register only factories such as `app.Factory(func() *Import { return &Import{} })`. They build fresh receivers for each invocation. Any shared streams and dependencies must support concurrent use.
-
-`Run` takes arguments without the executable name. It returns errors to the caller and never exits. Use `errors.As` with `*command.UsageError` to distinguish invalid input. The host owns reporting and process exit codes.
-
-### Shell completion
-
-Call `command.CompletionScript("bash", "shop")` to generate a script for Bash. The other shell names are `zsh`, `fish`, and `powershell`. Install the executable under the supplied name on your PATH. The scripts use its reserved `__complete` command and pass the last word as the prefix.
+```sh
+go run ./examples/greet Ada
+go run ./examples/import import --help
+go run ./examples/export export --file report.csv --no-header
+go run ./examples/forward forward -- git log --oneline
+go run ./examples/help --help
+go test ./examples/...
+```
 
 ## Development
 
-The CI workflow records timing and allocation reports for each revision. The dispatch test allows up to 48 allocations for a command with four inputs.
+| Command | Checks |
+| --- | --- |
+| `make check` | Tests, statement coverage, vet, and README generation |
+| `make race` | Race detector for the library, examples, and compatibility module |
+| `make bench` | Dispatch timings and allocations |
+| `make docs` | Regenerate this page from the examples |
 
-Run `make check` for tests, exact library statement coverage, vet, and example checks. Run `make race` for the race detector, `make bench` for local timings, and `make docs` to refresh this page.
-
-The [compatibility module](compatibility) compares representative CLI behavior with Kong v1.16.0. It keeps Kong out of the library dependency graph. The comparison covers selected inputs and argument forwarding. It does not guarantee full parser compatibility.
+The [compatibility module](compatibility) compares selected inputs and argument forwarding with Kong v1.16.0. The library itself has no third-party dependencies.

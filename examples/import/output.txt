@@ -1,1 +1,1 @@
-users.csv (csv) with 8 workers, batch size 500, timeout 30s, tags [staff team], dry run true
+users.csv with 8 workers, tags [staff team admin]

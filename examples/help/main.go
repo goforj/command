@@ -28,22 +28,26 @@ func (*Status) Run(cmd *command.Command) error {
 func main() {
 	app := command.New("shop")
 	app.Add(&Status{})
-	app.HelpFunc(func(w io.Writer, h command.Help) error {
-		if len(h.Commands) == 0 {
-			_, err := fmt.Fprintf(w, "%s  %s\n", h.Path, h.Summary)
-			return err
-		}
-		for _, child := range h.Commands {
-			if !child.Hidden {
-				if _, err := fmt.Fprintf(w, "%-16s %s\n", child.Name, child.Summary); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
+	app.HelpFunc(renderHelp)
 	if err := app.Run(context.Background(), os.Args[1:]); err != nil {
 		_ = app.PrintError(err)
 		os.Exit(1)
 	}
+}
+
+// renderHelp keeps hidden commands out of the public list.
+func renderHelp(w io.Writer, h command.Help) error {
+	if len(h.Commands) == 0 {
+		_, err := fmt.Fprintf(w, "%s  %s\n", h.Path, h.Summary)
+		return err
+	}
+	for _, child := range h.Commands {
+		if child.Hidden {
+			continue
+		}
+		if _, err := fmt.Fprintf(w, "%-16s %s\n", child.Name, child.Summary); err != nil {
+			return err
+		}
+	}
+	return nil
 }

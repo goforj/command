@@ -27,20 +27,19 @@ func (c *Import) Define(cmd *command.Command) {
 	cmd.Alias("import")
 	cmd.Example("Preview a file", "shop import users.csv --dry-run")
 
-	cmd.Arg(&c.File).Required().Help("File to import")
+	cmd.Arg(&c.File).Help("File to import")
 
 	cmd.Flag(&c.BatchSize).Default(500).Short('b').Help("Users per batch")
 	cmd.Flag(&c.Workers).Default(4).Short('w').Env("IMPORT_WORKERS")
 	cmd.Flag(&c.Timeout).Default(30 * time.Second)
 	cmd.Flag(&c.Format).Default("csv").In("csv", "json")
-	cmd.Flag(&c.Tags).Short('t')
+	cmd.Flag(&c.Tags).Name("tag").Alias("tags").Short('t')
 	cmd.Flag(&c.DryRun).Help("Preview without saving")
 }
 
 // Run writes through the invocation so a caller can capture the preview.
 func (c *Import) Run(cmd *command.Command) error {
-	_, err := fmt.Fprintf(cmd.Stdout(), "%s (%s) with %d workers, batch size %d, timeout %s, tags %v, dry run %t\n",
-		c.File, c.Format, c.Workers, c.BatchSize, c.Timeout, c.Tags, c.DryRun)
+	_, err := fmt.Fprintf(cmd.Stdout(), "%s with %d workers, tags %v\n", c.File, c.Workers, c.Tags)
 	return err
 }
 
