@@ -1,5 +1,5 @@
 // Package command binds CLI arguments and flags to ordinary Go fields.
-// Register pointers to structs with Signature and Run methods. Use a factory
+// Register pointers to structs with Define and Run methods. Use a factory
 // when concurrent invocations need independent receivers.
 package command
 
@@ -12,8 +12,8 @@ import (
 	"unicode"
 )
 
-// Signature declares a command without starting its services.
-type Signature interface{ Signature(*Command) }
+// Definition declares a command without starting its services.
+type Definition interface{ Define(*Command) }
 
 // Source identifies the winning input when a zero value alone is ambiguous.
 type Source uint8
@@ -31,20 +31,23 @@ const (
 	SourceCLI
 )
 
-// Command receives declarations in Signature and invocation details in Run.
+// Command receives declarations in Define and invocation details in Run.
 type Command struct {
 	meta     Help
-	owner    Signature
+	owner    Definition
 	fields   map[any]string
 	inputs   []*binding
-	children []Signature
+	children []Definition
 	rules    []relation
 	err      error
 	call     *invocation
 }
 
-// Define sets the public command name and its one-line summary.
-func (c *Command) Define(name, summary string) { c.meta.Name = name; c.meta.Summary = summary }
+// Name sets the spelling used in help and on the command line.
+func (c *Command) Name(name string) { c.meta.Name = name }
+
+// Summary supplies the one-line description shown in command lists.
+func (c *Command) Summary(text string) { c.meta.Summary = text }
 
 // Alias accepts alternate spellings while preserving the canonical path.
 func (c *Command) Alias(names ...string) { c.meta.Aliases = append(c.meta.Aliases, names...) }
@@ -67,10 +70,10 @@ func (c *Command) Example(description, command string) {
 }
 
 // Add registers nested commands. Parent flags are inherited by their children.
-func (c *Command) Add(children ...Signature) { c.children = append(c.children, children...) }
+func (c *Command) Add(children ...Definition) { c.children = append(c.children, children...) }
 
-// Name returns the canonical command name, even when called by alias.
-func (c *Command) Name() string { return c.meta.Name }
+// CanonicalName returns the canonical command name, even when called by alias.
+func (c *Command) CanonicalName() string { return c.meta.Name }
 
 // Path includes the executable and canonical parent names.
 func (c *Command) Path() string { return c.meta.Path }

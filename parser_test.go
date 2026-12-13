@@ -29,13 +29,14 @@ type parseTestCommand struct {
 	SeenPath    string
 }
 
-// Signature permits each test to declare its grammar through the public API.
-func (p *parseTestCommand) Signature(c *Command) {
+// Define permits each test to declare its grammar through the public API.
+func (p *parseTestCommand) Define(c *Command) {
 	name := p.CommandName
 	if name == "" {
 		name = "tool"
 	}
-	c.Define(name, "test command")
+	c.Name(name)
+	c.Summary("test command")
 	if p.Configure != nil {
 		p.Configure(c, p)
 	}
@@ -53,13 +54,13 @@ func (p *parseTestCommand) Run(c *Command) error {
 	return nil
 }
 
-type parseTestGroup struct{ Children []Signature }
+type parseTestGroup struct{ Children []Definition }
 
-// Signature supplies a root whose default behavior is displaying help.
-func (p *parseTestGroup) Signature(c *Command) { c.Define("tool", "group"); c.Add(p.Children...) }
+// Define supplies a root whose default behavior is displaying help.
+func (p *parseTestGroup) Define(c *Command) { c.Name("tool"); c.Summary("group"); c.Add(p.Children...) }
 
 // parseTestApp isolates process streams and environment from parser tests.
-func parseTestApp(root Signature) (*App, *bytes.Buffer, *bytes.Buffer) {
+func parseTestApp(root Definition) (*App, *bytes.Buffer, *bytes.Buffer) {
 	a := New("tool")
 	if root != nil {
 		a.Root(root)
@@ -185,7 +186,7 @@ func TestParsePassthrough(t *testing.T) {
 func TestParseCommandSelection(t *testing.T) {
 	for _, args := range [][]string{nil, {"--text=value"}, {"position"}, {"alias", "position"}} {
 		child := &parseTestCommand{CommandName: "serve", Configure: func(c *Command, p *parseTestCommand) { c.Alias("alias"); c.Flag(&p.Text); c.Arg(&p.First).Optional() }}
-		root := &parseTestGroup{Children: []Signature{child}}
+		root := &parseTestGroup{Children: []Definition{child}}
 		a, _, _ := parseTestApp(root)
 		a.Default("serve")
 		if err := a.Run(context.Background(), args); err != nil {
@@ -196,7 +197,7 @@ func TestParseCommandSelection(t *testing.T) {
 		}
 	}
 	child := &parseTestCommand{CommandName: "serve", Configure: func(c *Command, p *parseTestCommand) { c.Flag(&p.Text) }}
-	a, _, _ := parseTestApp(&parseTestGroup{Children: []Signature{child}})
+	a, _, _ := parseTestApp(&parseTestGroup{Children: []Definition{child}})
 	parseTestRequireError(t, a.Run(context.Background(), []string{"serv"}), `did you mean "serve"`)
 	parseTestRequireError(t, a.Run(context.Background(), []string{"serve", "--text"}), "tool serve:")
 }
@@ -216,7 +217,7 @@ func TestParseInformation(t *testing.T) {
 	}
 	child := &parseTestCommand{CommandName: "serve"}
 	for _, args := range [][]string{nil, {"help", "serve"}} {
-		a, out, _ := parseTestApp(&parseTestGroup{Children: []Signature{child}})
+		a, out, _ := parseTestApp(&parseTestGroup{Children: []Definition{child}})
 		if err := a.Run(context.Background(), args); err != nil || out.Len() == 0 {
 			t.Fatalf("%q: %v", args, err)
 		}
@@ -409,7 +410,7 @@ func TestParseUnknownSuggestions(t *testing.T) {
 		}
 	}
 	hidden := &parseTestCommand{CommandName: "secret", Configure: func(c *Command, p *parseTestCommand) { c.Hidden() }}
-	b, _, _ := parseTestApp(&parseTestGroup{Children: []Signature{hidden}})
+	b, _, _ := parseTestApp(&parseTestGroup{Children: []Definition{hidden}})
 	err := b.Run(context.Background(), []string{"secre"})
 	parseTestRequireError(t, err, "unknown command")
 	if strings.Contains(err.Error(), "did you mean") {

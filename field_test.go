@@ -35,8 +35,8 @@ type fieldReceiver struct {
 	run       func(*Command) error
 }
 
-// Signature lets each test exercise declarations against the same Go types.
-func (r *fieldReceiver) Signature(c *Command) { c.Define("test", "Example"); r.setup(c) }
+// Define lets each test exercise declarations against the same Go types.
+func (r *fieldReceiver) Define(c *Command) { c.Name("test"); c.Summary("Example"); r.setup(c) }
 
 // Run exposes invocation metadata for assertions after commit.
 func (r *fieldReceiver) Run(c *Command) error {
@@ -82,7 +82,7 @@ func TestFieldBinding(t *testing.T) {
 		t.Fatal("sensitive metadata")
 	}
 	r.run = func(c *Command) error {
-		if c.Context() != ctx || !c.Provided(&r.Workers) || c.Source(&r.APIKey) != SourceDefault || c.Source("foreign") != SourceUnset || c.Name() != "test" || !slices.Equal(c.Args(), []string{"in"}) {
+		if c.Context() != ctx || !c.Provided(&r.Workers) || c.Source(&r.APIKey) != SourceDefault || c.Source("foreign") != SourceUnset || c.CanonicalName() != "test" || !slices.Equal(c.Args(), []string{"in"}) {
 			t.Fatal("invocation state")
 		}
 		return c.PrintHelp()
@@ -258,9 +258,9 @@ func TestFieldSingleAlias(t *testing.T) {
 
 type recursiveGroup struct{ depth int }
 
-// Signature recreates a faulty group that never reaches a leaf.
-func (r *recursiveGroup) Signature(c *Command) {
-	c.Define("group", "")
+// Define recreates a faulty group that never reaches a leaf.
+func (r *recursiveGroup) Define(c *Command) {
+	c.Name("group")
 	c.Add(&recursiveGroup{depth: r.depth + 1})
 }
 

@@ -15,9 +15,9 @@ import (
 // App holds the registered commands. Finish configuration before the first use.
 type App struct {
 	name, version, defaultName string
-	root                       Signature
-	entries                    []Signature
-	factories                  []func() Signature
+	root                       Definition
+	entries                    []Definition
+	factories                  []func() Definition
 	renderer                   HelpRenderer
 	diagnostics                ErrorRenderer
 	in                         io.Reader
@@ -44,12 +44,12 @@ func New(name string) *App {
 }
 
 // Add registers existing receivers for sequential execution.
-func (a *App) Add(commands ...Signature) { a.entries = append(a.entries, commands...) }
+func (a *App) Add(commands ...Definition) { a.entries = append(a.entries, commands...) }
 
 // Factory registers a constructor for independent concurrent invocations.
 // Constructors must be side-effect free because help also builds the command tree.
-func (a *App) Factory[T Signature](newCommand func() T) {
-	a.factories = append(a.factories, func() Signature {
+func (a *App) Factory[T Definition](newCommand func() T) {
+	a.factories = append(a.factories, func() Definition {
 		if newCommand == nil {
 			return nil
 		}
@@ -58,7 +58,7 @@ func (a *App) Factory[T Signature](newCommand func() T) {
 }
 
 // Root supplies global flags or a handler for a single-command executable.
-func (a *App) Root(root Signature) { a.root = root }
+func (a *App) Root(root Definition) { a.root = root }
 
 // Default selects a child when the root receives no command.
 func (a *App) Default(name string) { a.defaultName = name }
@@ -127,7 +127,7 @@ func (a *App) build() (*node, error) {
 	for _, create := range a.factories {
 		c.children = append(c.children, create())
 	}
-	n, err := compile(c, nil, map[Signature]bool{})
+	n, err := compile(c, nil, map[Definition]bool{})
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (n *node) hasFlag(key string) bool {
 }
 
 // declare captures field identity only during registration.
-func declare(owner Signature) *Command {
+func declare(owner Definition) *Command {
 	c := &Command{owner: owner, fields: map[any]string{}}
 	v := reflect.ValueOf(owner)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
@@ -165,7 +165,7 @@ func declare(owner Signature) *Command {
 		return c
 	}
 	c.indexFields(v.Elem())
-	owner.Signature(c)
+	owner.Define(c)
 	c.fields = nil
 	return c
 }

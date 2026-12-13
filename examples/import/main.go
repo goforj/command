@@ -21,9 +21,10 @@ type Import struct {
 	DryRun    bool
 }
 
-// Signature keeps the public options beside the fields they populate.
-func (c *Import) Signature(cmd *command.Command) {
-	cmd.Define("users:import", "Preview a user import")
+// Define keeps the public options beside the fields they populate.
+func (c *Import) Define(cmd *command.Command) {
+	cmd.Name("users:import")
+	cmd.Summary("Preview a user import")
 	cmd.Alias("import")
 	cmd.Example("Preview a file", "shop import users.csv --dry-run")
 

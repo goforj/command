@@ -16,9 +16,10 @@ type benchmarkCmd struct {
 	Tags    []string
 }
 
-// Signature approximates the native CLI's four inputs per command.
-func (c *benchmarkCmd) Signature(cmd *command.Command) {
-	cmd.Define(c.name, "Process a job")
+// Define approximates the native CLI's four inputs per command.
+func (c *benchmarkCmd) Define(cmd *command.Command) {
+	cmd.Name(c.name)
+	cmd.Summary("Process a job")
 	cmd.Flag(&c.Workers).Default(4).Short('w')
 	cmd.Flag(&c.Verbose).Short('v')
 	cmd.Flag(&c.Output).Default("csv").In("csv", "json")

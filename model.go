@@ -33,11 +33,11 @@ func validName(s string) bool {
 }
 
 // compile performs grammar checks before parsing any user data.
-func compile(c *Command, parent *node, seen map[Signature]bool) (*node, error) {
+func compile(c *Command, parent *node, seen map[Definition]bool) (*node, error) {
 	if c.err != nil {
 		return nil, c.err
 	}
-	name := c.Name()
+	name := c.CanonicalName()
 	if !validName(name) || name == "__complete" || name == "help" {
 		return nil, fmt.Errorf("invalid or reserved command name %q", name)
 	}
@@ -52,7 +52,7 @@ func compile(c *Command, parent *node, seen map[Signature]bool) (*node, error) {
 	} else {
 		c.meta.Flags = append(c.meta.Flags, Input{Name: "help", Short: 'h', Bool: true, Help: "Show help"})
 	}
-	// A Signature can create a fresh child of its own type on every call.
+	// A Definition can create a fresh child of its own type on every call.
 	if len(seen) >= 128 {
 		return nil, fmt.Errorf("command tree exceeds 128 levels at %s", name)
 	}
@@ -81,7 +81,7 @@ func compile(c *Command, parent *node, seen map[Signature]bool) (*node, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, key := range append([]string{child.cmd.Name()}, child.cmd.meta.Aliases...) {
+		for _, key := range append([]string{child.cmd.CanonicalName()}, child.cmd.meta.Aliases...) {
 			if !validName(key) || key == "help" || key == "__complete" || n.children[key] != nil {
 				return nil, fmt.Errorf("%s: invalid or duplicate command %q", c.Path(), key)
 			}

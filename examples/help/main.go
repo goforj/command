@@ -13,9 +13,10 @@ import (
 // Status reports whether the application is ready.
 type Status struct{}
 
-// Signature supplies the summary used in custom help.
-func (*Status) Signature(cmd *command.Command) {
-	cmd.Define("status", "Check service health")
+// Define supplies the summary used in custom help.
+func (*Status) Define(cmd *command.Command) {
+	cmd.Name("status")
+	cmd.Summary("Check service health")
 }
 
 // Run reports the example service's state.

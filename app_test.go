@@ -24,9 +24,10 @@ type appTestCommand struct {
 	execute     func(*Command) error
 }
 
-// Signature delegates declarations to each test's explicit grammar.
-func (v *appTestCommand) Signature(c *Command) {
-	c.Define("tool", "Test command")
+// Define delegates declarations to each test's explicit grammar.
+func (v *appTestCommand) Define(c *Command) {
+	c.Name("tool")
+	c.Summary("Test command")
 	if v.declaration != nil {
 		v.declaration(c)
 	}
@@ -43,17 +44,17 @@ func (v *appTestCommand) Run(c *Command) error {
 // appTestGroup exercises containers without an execution method.
 type appTestGroup struct {
 	name     string
-	children []Signature
+	children []Definition
 }
 
-// Signature declares a container and its children.
-func (v *appTestGroup) Signature(c *Command) { c.Define(v.name, "group"); c.Add(v.children...) }
+// Define declares a container and its children.
+func (v *appTestGroup) Define(c *Command) { c.Name(v.name); c.Summary("group"); c.Add(v.children...) }
 
 // appTestContextCommand exercises the context-only execution contract.
 type appTestContextCommand struct{ got context.Context }
 
-// Signature declares the context-only command.
-func (v *appTestContextCommand) Signature(c *Command) { c.Define("context", "") }
+// Define declares the context-only command.
+func (v *appTestContextCommand) Define(c *Command) { c.Name("context") }
 
 // Run records the context supplied through the adapter.
 func (v *appTestContextCommand) Run(ctx context.Context) error { v.got = ctx; return nil }
@@ -61,8 +62,8 @@ func (v *appTestContextCommand) Run(ctx context.Context) error { v.got = ctx; re
 // appTestPlainCommand exercises commands without invocation parameters.
 type appTestPlainCommand struct{ ran bool }
 
-// Signature declares the plain command.
-func (v *appTestPlainCommand) Signature(c *Command) { c.Define("plain", "") }
+// Define declares the plain command.
+func (v *appTestPlainCommand) Define(c *Command) { c.Name("plain") }
 
 // Run records plain command execution.
 func (v *appTestPlainCommand) Run() error { v.ran = true; return nil }
@@ -70,8 +71,8 @@ func (v *appTestPlainCommand) Run() error { v.ran = true; return nil }
 // appTestValueCommand supplies an invalid receiver shape.
 type appTestValueCommand int
 
-// Signature satisfies the interface while intentionally using a value receiver.
-func (v appTestValueCommand) Signature(c *Command) { c.Define("value", "") }
+// Define satisfies the interface while intentionally using a value receiver.
+func (v appTestValueCommand) Define(c *Command) { c.Name("value") }
 
 // appTestFailWriter returns an observable output failure.
 type appTestFailWriter struct{ err error }
@@ -80,7 +81,7 @@ type appTestFailWriter struct{ err error }
 func (v appTestFailWriter) Write([]byte) (int, error) { return 0, v.err }
 
 // appTestApp isolates streams and environment for deterministic invocations.
-func appTestApp(root Signature) (*App, *bytes.Buffer, *bytes.Buffer) {
+func appTestApp(root Definition) (*App, *bytes.Buffer, *bytes.Buffer) {
 	a := New("tool")
 	var out, diagnostic bytes.Buffer
 	a.Streams(strings.NewReader("input"), &out, &diagnostic)
@@ -110,7 +111,7 @@ func TestAppMetadataAndExecution(t *testing.T) {
 	ctx := context.WithValue(context.Background(), struct{}{}, "context")
 	root.execute = func(c *Command) error {
 		events = append(events, "run")
-		if c.Name() != "tool" || c.Path() != "tool" || c.Context() != ctx {
+		if c.CanonicalName() != "tool" || c.Path() != "tool" || c.Context() != ctx {
 			t.Fatal("invocation identity")
 		}
 		if !c.Provided(&root.A) || c.Source(&root.A) != SourceCLI {
@@ -233,7 +234,7 @@ func TestAppSharedConcurrency(t *testing.T) {
 func TestAppInformationAndCompletion(t *testing.T) {
 	child := &appTestCommand{}
 	child.declaration = func(c *Command) {
-		c.Define("child", "")
+		c.Name("child")
 		c.Flag(&child.A).Complete(func(ctx context.Context) []string { return []string{"apple", "apricot"} })
 		c.Flag(&child.B).In("static")
 	}
@@ -291,7 +292,7 @@ func TestAppRegistrationFailures(t *testing.T) {
 		name      string
 		configure func(*App, *appTestCommand)
 	}{
-		{"root name", func(a *App, r *appTestCommand) { r.declaration = func(c *Command) { c.Define("other", "") } }},
+		{"root name", func(a *App, r *appTestCommand) { r.declaration = func(c *Command) { c.Name("other") } }},
 		{"default", func(a *App, r *appTestCommand) { a.Default("missing") }},
 		{"version", func(a *App, r *appTestCommand) {
 			a.Version("v1")
@@ -299,7 +300,7 @@ func TestAppRegistrationFailures(t *testing.T) {
 		}},
 		{"invalid owner", func(a *App, r *appTestCommand) { a.Root(nil); a.Add(appTestValueCommand(1)) }},
 		{"bad command", func(a *App, r *appTestCommand) {
-			r.declaration = func(c *Command) { c.Define("bad name", "") }
+			r.declaration = func(c *Command) { c.Name("bad name") }
 			a.Root(nil)
 			a.Add(r)
 		}},
@@ -310,7 +311,7 @@ func TestAppRegistrationFailures(t *testing.T) {
 			r.declaration = func(c *Command) { c.Add(&appTestPlainCommand{}, &appTestPlainCommand{}) }
 		}},
 		{"bad child alias", func(a *App, r *appTestCommand) {
-			child := &appTestCommand{declaration: func(c *Command) { c.Define("child", ""); c.Alias("bad alias") }}
+			child := &appTestCommand{declaration: func(c *Command) { c.Name("child"); c.Alias("bad alias") }}
 			r.declaration = func(c *Command) { c.Add(child) }
 		}},
 		{"repeat input", func(a *App, r *appTestCommand) { r.declaration = func(c *Command) { c.Flag(&r.A); c.Flag(&r.A) } }},
@@ -395,7 +396,7 @@ func TestAppNamesAndSensitiveMetadata(t *testing.T) {
 func TestAppInheritedFlags(t *testing.T) {
 	root, child := &appTestCommand{}, &appTestCommand{}
 	root.declaration = func(c *Command) { c.Flag(&root.A); c.Add(child) }
-	child.declaration = func(c *Command) { c.Define("child", ""); c.Flag(&child.B).Short('b') }
+	child.declaration = func(c *Command) { c.Name("child"); c.Flag(&child.B).Short('b') }
 	child.execute = func(c *Command) error {
 		if c.Source("unregistered") != SourceUnset {
 			t.Fatal("invalid source argument")
@@ -425,7 +426,7 @@ func TestAppInheritedFlags(t *testing.T) {
 	}
 	versionRoot, versionChild := &appTestCommand{}, &appTestCommand{}
 	versionRoot.declaration = func(c *Command) { c.Add(versionChild) }
-	versionChild.declaration = func(c *Command) { c.Define("child", ""); c.Flag(&versionChild.A).Name("version") }
+	versionChild.declaration = func(c *Command) { c.Name("child"); c.Flag(&versionChild.A).Name("version") }
 	versionApp, _, _ := appTestApp(versionRoot)
 	versionApp.Version("v1")
 	if err := versionApp.Validate(); err == nil {
@@ -496,7 +497,7 @@ func TestCompletionInputIdentity(t *testing.T) {
 		c.Flag(&root.A).Name("name").Sensitive().Complete(func(context.Context) []string { return []string{"private"} })
 	}
 	child.declaration = func(c *Command) {
-		c.Define("make", "")
+		c.Name("make")
 		c.Arg(&child.A).Name("name").Complete(func(context.Context) []string { return []string{"public"} })
 	}
 	a, _, _ := appTestApp(root)
@@ -536,7 +537,7 @@ func TestCompletionSameName(t *testing.T) {
 	for _, flagFirst := range []bool{false, true} {
 		child := &appTestCommand{}
 		child.declaration = func(c *Command) {
-			c.Define("make:command", "")
+			c.Name("make:command")
 			c.Alias("make")
 			flag := func() {
 				c.Flag(&child.A).Name("name").Short('n').Alias("override").Complete(func(context.Context) []string { return []string{"flag"} })

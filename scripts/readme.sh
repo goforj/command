@@ -55,7 +55,7 @@ The handler reads the parsed fields directly. Call `cmd.Context()` to pass cance
 
 | Group | Functions |
 | --- | --- |
-| Inputs | [Define, Arg, Flag](#quick-start) |
+| Inputs | [Name, Summary, Arg, Flag](#quick-start) |
 | Execution | [New, Add, Run, PrintError](#new-add-run-and-printerror) |
 | Help | [HelpFunc](#helpfunc) |
 
@@ -136,7 +136,7 @@ A `Run(cmd *command.Command) error` handler can inspect the current invocation.
 
 ### Lifecycle and errors
 
-Finish registration before calling `Validate`, `Describe`, `Complete`, or `Run`. Keep signatures and factories free of side effects. Help and completion build definitions without executing handlers.
+Finish registration before calling `Validate`, `Describe`, `Complete`, or `Run`. Keep definitions and factories free of side effects. Help and completion build definitions without executing handlers.
 
 `app.Add` and `app.Root` reuse your receivers. Overlapping runs on these apps return `command.ErrBusy`. For concurrent runs, register only factories such as `app.Factory(func() *Import { return &Import{} })`. They build fresh receivers for each invocation. Any shared streams and dependencies must support concurrent use.
 

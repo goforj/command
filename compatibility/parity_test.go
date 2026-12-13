@@ -24,9 +24,10 @@ type inputs struct {
 	HTTP2Port int
 }
 
-// Signature makes both parsers populate the same fields while command ignores the tags.
-func (c *inputs) Signature(cmd *command.Command) {
-	cmd.Define("users:import", "Import users")
+// Define makes both parsers populate the same fields while command ignores the tags.
+func (c *inputs) Define(cmd *command.Command) {
+	cmd.Name("users:import")
+	cmd.Summary("Import users")
 	cmd.Alias("import")
 	cmd.Arg(&c.File).Optional()
 	cmd.Flag(&c.Workers).Default(4).Short('w').Env("TEST_IMPORT_WORKERS")
@@ -78,9 +79,10 @@ type forward struct {
 	Args []string `arg:"" optional:"" passthrough:""`
 }
 
-// Signature covers the forwarding contract used by build, run and shell commands.
-func (c *forward) Signature(cmd *command.Command) {
-	cmd.Define("run", "Launch a child")
+// Define covers the forwarding contract used by build, run and shell commands.
+func (c *forward) Define(cmd *command.Command) {
+	cmd.Name("run")
+	cmd.Summary("Launch a child")
 	cmd.Flag(&c.Root).Default(".")
 	cmd.Arg(&c.Args).Passthrough()
 }

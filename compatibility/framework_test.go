@@ -21,9 +21,10 @@ type migration struct {
 	EditorCommand string `name:"editor" env:"FORJ_EDITOR" hidden:""`
 }
 
-// Signature preserves the public editor override and hidden environment flags.
-func (c *migration) Signature(cmd *command.Command) {
-	cmd.Define("make:migration", "Create a migration")
+// Define preserves the public editor override and hidden environment flags.
+func (c *migration) Define(cmd *command.Command) {
+	cmd.Name("make:migration")
+	cmd.Summary("Create a migration")
 	cmd.Arg(&c.Name)
 	cmd.Flag(&c.Connection).Default("default")
 	cmd.Flag(&c.Remove)
@@ -43,9 +44,10 @@ type worker struct {
 	MetricsPort string
 }
 
-// Signature preserves the singular public spelling on a repeated field.
-func (c *worker) Signature(cmd *command.Command) {
-	cmd.Define("queue:work", "Run queue workers")
+// Define preserves the singular public spelling on a repeated field.
+func (c *worker) Define(cmd *command.Command) {
+	cmd.Name("queue:work")
+	cmd.Summary("Run queue workers")
 	cmd.Alias("worker")
 	cmd.Flag(&c.Queues).Name("queue").Short('q')
 	cmd.Flag(&c.MetricsPort)
@@ -61,9 +63,10 @@ type install struct {
 	NoInteraction, DryRun   bool
 }
 
-// Signature distinguishes missing, explicitly disabled and enabled installation options.
-func (c *install) Signature(cmd *command.Command) {
-	cmd.Define("atlas:install", "Install agent integration")
+// Define distinguishes missing, explicitly disabled and enabled installation options.
+func (c *install) Define(cmd *command.Command) {
+	cmd.Name("atlas:install")
+	cmd.Summary("Install agent integration")
 	cmd.Flag(&c.Agent)
 	cmd.Flag(&c.AllAgents)
 	cmd.Flag(&c.Guidelines)
