@@ -1,0 +1,199 @@
+package command
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"unicode"
+)
+
+// CompletionScript returns a shell script that requests newline-separated candidates from name.
+func CompletionScript(shell, name string) (string, error) {
+	if name == "" {
+		return "", fmt.Errorf("command: completion executable name is empty")
+	}
+	for i, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || i > 0 && (r == '_' || r == '-' || r == '.')) {
+			return "", fmt.Errorf("command: unsafe completion executable name %q", name)
+		}
+	}
+	functionName := fmt.Sprintf("_command_%x", name)
+	switch shell {
+	case "bash":
+		return fmt.Sprintf(`%[2]s() {
+    local candidate
+    COMPREPLY=()
+    while IFS= read -r candidate; do
+        COMPREPLY+=("$candidate")
+    done < <(command %[1]s __complete "${COMP_WORDS[@]:1:COMP_CWORD}")
+}
+complete -F %[2]s %[1]s
+`, name, functionName), nil
+	case "zsh":
+		return fmt.Sprintf(`#compdef %[1]s
+%[2]s() {
+    local -a candidates
+    candidates=("${(@f)$(command %[1]s __complete "${words[@]:1:$((CURRENT-1))}")}")
+    compadd -- "${candidates[@]}"
+}
+compdef %[2]s %[1]s
+`, name, functionName), nil
+	case "fish":
+		return fmt.Sprintf(`complete -c %s -f -a '(command %s __complete (commandline -opc)[2..-1] "(commandline -ct)")'
+`, name, name), nil
+	case "powershell":
+		return fmt.Sprintf(`Register-ArgumentCompleter -Native -CommandName '%s' -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $arguments = @($commandAst.CommandElements | Select-Object -Skip 1 | Where-Object { $_.Extent.EndOffset -le ($cursorPosition - $wordToComplete.Length) } | ForEach-Object { $_.Value })
+    & '%s' __complete @arguments $wordToComplete | ForEach-Object {
+        [System.Management.Automation.CompletionResult]::new("'" + $_.Replace("'", "''") + "'", $_, 'ParameterValue', $_)
+    }
+}
+`, name, name), nil
+	default:
+		return "", fmt.Errorf("command: unsupported completion shell %q", shell)
+	}
+}
+
+// complete resolves the selected command before completing the final word.
+func complete(h Help, words []string, dynamic func(path, name string) []string) []string {
+	prefix := ""
+	if len(words) > 0 {
+		prefix, words = words[len(words)-1], words[:len(words)-1]
+	}
+	flags := append([]Input(nil), h.Flags...)
+	positional := 0
+	literal := false
+	var pending *Input
+	for _, word := range words {
+		if pending != nil {
+			pending = nil
+			continue
+		}
+		if !literal && word == "--" {
+			literal = true
+			continue
+		}
+		if !literal && strings.HasPrefix(word, "-") {
+			name, _, inline := strings.Cut(word, "=")
+			if input := completionFlag(flags, name); input != nil && !input.Bool && !inline {
+				pending = input
+			}
+			continue
+		}
+		if !literal && positional == 0 {
+			found := false
+			for _, child := range h.Commands {
+				if word == child.Name || completionContains(child.Aliases, word) {
+					h = child
+					flags = append(flags, child.Flags...)
+					found = true
+					break
+				}
+			}
+			if found {
+				continue
+			}
+		}
+		positional++
+	}
+	if pending != nil {
+		return completionValues(h.Path, *pending, prefix, dynamic)
+	}
+	if !literal && strings.HasPrefix(prefix, "-") {
+		if name, value, inline := strings.Cut(prefix, "="); inline {
+			if input := completionFlag(flags, name); input != nil && !input.Bool {
+				values := completionValues(h.Path, *input, value, dynamic)
+				for i := range values {
+					values[i] = name + "=" + values[i]
+				}
+				return values
+			}
+			return nil
+		}
+		var candidates []string
+		for _, input := range flags {
+			if input.Hidden {
+				continue
+			}
+			candidates = append(candidates, "--"+input.Name)
+			for _, alias := range input.Aliases {
+				candidates = append(candidates, aliasSpelling(alias))
+			}
+			if input.Short != 0 {
+				candidates = append(candidates, "-"+string(input.Short))
+			}
+		}
+		return completionCandidates(candidates, prefix)
+	}
+	var candidates []string
+	if !literal && positional == 0 {
+		for _, child := range h.Commands {
+			if child.Hidden {
+				continue
+			}
+			candidates = append(candidates, child.Name)
+			candidates = append(candidates, child.Aliases...)
+		}
+	}
+	for i, input := range h.Args {
+		if positional == i || input.Variadic && positional >= i {
+			candidates = append(candidates, completionValues(h.Path, input, prefix, dynamic)...)
+			break
+		}
+	}
+	return completionCandidates(candidates, prefix)
+}
+
+// completionFlag resolves long aliases and short names with child flags taking precedence.
+func completionFlag(flags []Input, name string) *Input {
+	for i := len(flags) - 1; i >= 0; i-- {
+		input := &flags[i]
+		if name == "--"+input.Name || input.Short != 0 && name == "-"+string(input.Short) {
+			return input
+		}
+		for _, alias := range input.Aliases {
+			if name == aliasSpelling(alias) {
+				return input
+			}
+		}
+	}
+	return nil
+}
+
+// completionValues keeps private inputs out of both static and dynamic suggestions.
+func completionValues(path string, input Input, prefix string, dynamic func(path, name string) []string) []string {
+	if input.Hidden || input.Sensitive {
+		return nil
+	}
+	candidates := append([]string(nil), input.Choices...)
+	if dynamic != nil {
+		candidates = append(candidates, dynamic(path, input.Name)...)
+	}
+	return completionCandidates(candidates, prefix)
+}
+
+// completionCandidates filters protocol control characters and stabilizes candidate order.
+func completionCandidates(candidates []string, prefix string) []string {
+	var result []string
+	seen := make(map[string]bool)
+	for _, candidate := range candidates {
+		if candidate == "" || !strings.HasPrefix(candidate, prefix) || seen[candidate] || strings.ContainsFunc(candidate, unicode.IsControl) {
+			continue
+		}
+		seen[candidate] = true
+		result = append(result, candidate)
+	}
+	sort.Strings(result)
+	return result
+}
+
+// completionContains matches aliases without changing their spelling.
+func completionContains(values []string, value string) bool {
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
+}
