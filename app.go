@@ -85,9 +85,9 @@ func (a *App) HelpRenderer(renderer HelpRenderer) { a.renderer = renderer }
 func (a *App) HelpFunc(fn HelpFunc) { a.renderer = fn }
 
 // Handler executes a parsed invocation.
-type Handler func(*Command) error
+type Handler func(context.Context, *Command) error
 
-// Middleware surrounds execution after parsing and validation.
+// Middleware surrounds execution after validation. Pass a derived context to next to scope it to downstream handlers.
 type Middleware func(Handler) Handler
 
 // Use wraps commands in registration order, with the first middleware outermost.

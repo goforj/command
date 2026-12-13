@@ -63,11 +63,11 @@ func compile(c *Command, parent *node, seen map[Signature]bool) (*node, error) {
 	defer delete(seen, c.owner)
 	switch h := c.owner.(type) {
 	case interface{ Run(*Command) error }:
-		n.run = h.Run
+		n.run = func(_ context.Context, cmd *Command) error { return h.Run(cmd) }
 	case interface{ Run(context.Context) error }:
-		n.run = func(cmd *Command) error { return h.Run(cmd.Context()) }
+		n.run = func(ctx context.Context, _ *Command) error { return h.Run(ctx) }
 	case interface{ Run() error }:
-		n.run = func(*Command) error { return h.Run() }
+		n.run = func(context.Context, *Command) error { return h.Run() }
 	default:
 		if len(c.children) == 0 {
 			return nil, fmt.Errorf("%s needs a Run method or subcommands", c.Path())

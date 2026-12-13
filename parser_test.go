@@ -301,9 +301,9 @@ func TestParseDeprecationsAndMiddleware(t *testing.T) {
 	a, _, diag := parseTestApp(p)
 	for _, name := range []string{"one", "two"} {
 		a.Use(func(next Handler) Handler {
-			return func(c *Command) error {
+			return func(ctx context.Context, c *Command) error {
 				order = append(order, name+" before")
-				err := next(c)
+				err := next(ctx, c)
 				order = append(order, name+" after")
 				return err
 			}

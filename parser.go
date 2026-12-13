@@ -65,9 +65,16 @@ func (i *invocation) run(args []string) error {
 	}
 	handler := i.node.run
 	for _, wrap := range slices.Backward(i.app.middleware) {
-		handler = wrap(handler)
+		next := handler
+		handler = wrap(func(ctx context.Context, cmd *Command) error {
+			// Keep Command.Context in sync for Run(*Command) and restore the outer middleware scope.
+			parent := cmd.call.ctx
+			cmd.call.ctx = ctx
+			defer func() { cmd.call.ctx = parent }()
+			return next(ctx, cmd)
+		})
 	}
-	return handler(&c)
+	return handler(i.ctx, &c)
 }
 
 // scan handles command selection and keeps the raw forwarded tail intact.

@@ -135,16 +135,16 @@ func TestAppMetadataAndExecution(t *testing.T) {
 	}
 	a, out, diagnostic := appTestApp(root)
 	a.Use(func(next Handler) Handler {
-		return func(c *Command) error {
+		return func(ctx context.Context, c *Command) error {
 			events = append(events, "first before")
-			err := next(c)
+			err := next(ctx, c)
 			events = append(events, "first after")
 			return err
 		}
 	}, func(next Handler) Handler {
-		return func(c *Command) error {
+		return func(ctx context.Context, c *Command) error {
 			events = append(events, "second before")
-			err := next(c)
+			err := next(ctx, c)
 			events = append(events, "second after")
 			return err
 		}
@@ -436,5 +436,55 @@ func TestAppInheritedFlags(t *testing.T) {
 	invalidApp, _, _ := appTestApp(invalid)
 	if err := invalidApp.Validate(); err == nil {
 		t.Fatal("allowed nil parser")
+	}
+}
+
+// TestDirectContext scopes middleware values and cancellation to the downstream call.
+func TestDirectContext(t *testing.T) {
+	parent := t.Context()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	standard := &appTestContextCommand{}
+	rich := &appTestCommand{}
+	var initial *Command
+	rich.execute = func(c *Command) error {
+		if c != initial || c.Context() != ctx {
+			t.Fatal("command handler lost the invocation or derived context")
+		}
+		return nil
+	}
+	a := New("app")
+	a.Add(standard, rich)
+	a.Use(func(next Handler) Handler {
+		return func(current context.Context, c *Command) error {
+			if current != parent || c.Context() != parent {
+				t.Fatal("incorrect initial context")
+			}
+			initial = c
+			err := next(ctx, c)
+			if c.Context() != parent {
+				t.Fatal("downstream context leaked into caller")
+			}
+			return err
+		}
+	}, func(next Handler) Handler {
+		return func(current context.Context, c *Command) error {
+			if current != ctx || c.Context() != current || c != initial {
+				t.Fatal("downstream middleware received inconsistent metadata")
+			}
+			return next(current, c)
+		}
+	})
+	for _, name := range []string{"context", "tool"} {
+		if err := a.Run(parent, []string{name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if standard.got != ctx {
+		t.Fatal("context handler did not receive derived context")
+	}
+	cancel()
+	if !errors.Is(standard.got.Err(), context.Canceled) || parent.Err() != nil {
+		t.Fatal("cancellation escaped its scope")
 	}
 }
