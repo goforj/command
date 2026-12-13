@@ -41,7 +41,7 @@ cd command
 go run ./examples/import import --help
 ```
 
-The parser derives `--batch-size` from `BatchSize`. Use `.Name("batch-size")` to preserve the public spelling if you rename the field.
+The parser derives `--batch-size` from `BatchSize`. Tools that read Go source can use `command.InputName("BatchSize")` to get the same spelling. Use `.Name("batch-size")` to preserve the public spelling if you rename the field.
 
 TEXT
 printf '```go\n'
@@ -123,6 +123,7 @@ A `Run(cmd *command.Command) error` handler can inspect the current invocation.
 | Customize errors | `app.ErrorRenderer(renderer)` |
 | Print an error | `app.PrintError(err)` |
 | Request suggestions | `app.Complete(ctx, words)` |
+| Suggest from metadata without callbacks | `help.Complete(words)` |
 
 ### Input rules
 

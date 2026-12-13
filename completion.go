@@ -2,7 +2,7 @@ package command
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -56,15 +56,21 @@ compdef %[2]s %[1]s
 }
 
 // completionLookup distinguishes flags from positional arguments with the same public name.
-type completionLookup func(path, name string, positional bool) []string
+type completionLookup func(selected *node, name string, positional bool) []string
 
-// complete resolves the selected command before completing the final word.
-func complete(h Help, words []string, dynamic completionLookup) []string {
+// Complete suggests static candidates from metadata without invoking application callbacks.
+// The last word is the prefix being completed. Pass an empty last word after a space.
+func (h Help) Complete(words []string) []string {
+	return h.complete(words, nil, nil)
+}
+
+// complete uses the live index when available so a flag lookup never copies unrelated commands.
+func (h Help) complete(words []string, live *node, dynamic completionLookup) []string {
 	prefix := ""
 	if len(words) > 0 {
 		prefix, words = words[len(words)-1], words[:len(words)-1]
 	}
-	flags := append([]Input(nil), h.Flags...)
+	flags := slices.Clip(h.Flags)
 	positional := 0
 	literal := false
 	var pending *Input
@@ -89,16 +95,15 @@ func complete(h Help, words []string, dynamic completionLookup) []string {
 			continue
 		}
 		if !literal && positional == 0 {
-			found := false
-			for _, child := range h.Commands {
-				if word == child.Name || completionContains(child.Aliases, word) {
-					h = child
-					flags = append(flags, child.Flags...)
-					found = true
-					break
+			if live != nil {
+				if child := live.children[word]; child != nil {
+					live, h = child, child.cmd.meta
+					flags = append(flags, h.Flags...)
+					continue
 				}
-			}
-			if found {
+			} else if child, ok := h.child(word); ok {
+				h = child
+				flags = append(flags, h.Flags...)
 				continue
 			}
 		}
@@ -108,12 +113,12 @@ func complete(h Help, words []string, dynamic completionLookup) []string {
 		positional++
 	}
 	if pending != nil {
-		return completionValues(h.Path, *pending, prefix, false, dynamic)
+		return completionValues(live, *pending, prefix, false, dynamic)
 	}
 	if !literal && strings.HasPrefix(prefix, "-") {
 		if name, value, inline := strings.Cut(prefix, "="); inline {
 			if input := completionFlag(flags, name); input != nil && !input.Bool {
-				values := completionValues(h.Path, *input, value, false, dynamic)
+				values := completionValues(live, *input, value, false, dynamic)
 				for i := range values {
 					values[i] = name + "=" + values[i]
 				}
@@ -138,21 +143,39 @@ func complete(h Help, words []string, dynamic completionLookup) []string {
 	}
 	var candidates []string
 	if !literal && positional == 0 {
-		for _, child := range h.Commands {
-			if child.Hidden {
-				continue
+		add := func(child Help) {
+			if !child.Hidden {
+				candidates = append(candidates, child.Name)
+				candidates = append(candidates, child.Aliases...)
 			}
-			candidates = append(candidates, child.Name)
-			candidates = append(candidates, child.Aliases...)
+		}
+		if live != nil {
+			for _, child := range live.ordered {
+				add(child.cmd.meta)
+			}
+		} else {
+			for _, child := range h.Commands {
+				add(child)
+			}
 		}
 	}
 	for i, input := range h.Args {
 		if positional == i || input.Variadic && positional >= i {
-			candidates = append(candidates, completionValues(h.Path, input, prefix, true, dynamic)...)
+			candidates = append(candidates, completionValues(live, input, prefix, true, dynamic)...)
 			break
 		}
 	}
 	return completionCandidates(candidates, prefix)
+}
+
+// child resolves a name or alias in detached metadata, which has no parser index.
+func (h Help) child(word string) (Help, bool) {
+	for _, child := range h.Commands {
+		if child.Name == word || slices.Contains(child.Aliases, word) {
+			return child, true
+		}
+	}
+	return Help{}, false
 }
 
 // consumedFlag follows short clusters until the first flag that takes a value.
@@ -188,13 +211,13 @@ func completionFlag(flags []Input, name string) *Input {
 }
 
 // completionValues keeps private inputs out of both static and dynamic suggestions.
-func completionValues(path string, input Input, prefix string, positional bool, dynamic completionLookup) []string {
+func completionValues(selected *node, input Input, prefix string, positional bool, dynamic completionLookup) []string {
 	if input.Hidden || input.Sensitive {
 		return nil
 	}
 	candidates := append([]string(nil), input.Choices...)
 	if dynamic != nil {
-		candidates = append(candidates, dynamic(path, input.Name, positional)...)
+		candidates = append(candidates, dynamic(selected, input.Name, positional)...)
 	}
 	return completionCandidates(candidates, prefix)
 }
@@ -210,16 +233,6 @@ func completionCandidates(candidates []string, prefix string) []string {
 		seen[candidate] = true
 		result = append(result, candidate)
 	}
-	sort.Strings(result)
+	slices.Sort(result)
 	return result
-}
-
-// completionContains matches aliases without changing their spelling.
-func completionContains(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
 }

@@ -367,7 +367,7 @@ func TestAppRegistrationFailures(t *testing.T) {
 // TestAppNamesAndSensitiveMetadata checks inferred names and redaction before rendering.
 func TestAppNamesAndSensitiveMetadata(t *testing.T) {
 	for in, want := range map[string]string{"HTTPServer": "http-server", "HTTP2Port": "http-2-port", "Some_Name": "some-name", "A": "a"} {
-		if got := kebab(in); got != want {
+		if got := InputName(in); got != want {
 			t.Errorf("%s: %s", in, got)
 		}
 	}

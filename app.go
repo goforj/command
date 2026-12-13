@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"reflect"
-	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -229,11 +228,7 @@ func (a *App) Complete(ctx context.Context, words []string) ([]string, error) {
 
 // suggestions resolves a callback only for the requested input.
 func suggestions(ctx context.Context, n *node, words []string) []string {
-	return complete(n.help(), words, func(path, name string, positional bool) []string {
-		selected := n
-		for _, part := range strings.Fields(path)[1:] {
-			selected = selected.children[part]
-		}
+	return n.cmd.meta.complete(words, n, func(selected *node, name string, positional bool) []string {
 		for _, b := range selected.inputs {
 			if b.arg == positional && b.Name == name && b.complete != nil {
 				return b.complete(ctx)

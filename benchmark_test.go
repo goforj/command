@@ -62,3 +62,42 @@ func TestDispatchAllocations(t *testing.T) {
 		t.Fatalf("dispatch used %.0f allocations, budget is 48", allocs)
 	}
 }
+
+// BenchmarkComplete measures a single flag lookup after registration across different tree sizes.
+func BenchmarkComplete(b *testing.B) {
+	for _, size := range []int{1, 50, 500} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			a := command.New("shop")
+			for n := range size {
+				a.Add(&benchmarkCmd{name: fmt.Sprintf("job:%d", n)})
+			}
+			if err := a.Validate(); err != nil {
+				b.Fatal(err)
+			}
+			words := []string{fmt.Sprintf("job:%d", size-1), "--output", "j"}
+			ctx := b.Context()
+			for b.Loop() {
+				if got, err := a.Complete(ctx, words); err != nil || len(got) != 1 || got[0] != "json" {
+					b.Fatalf("%v: %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+// TestCompletionAllocations catches accidental copies of sibling commands on a single flag lookup.
+func TestCompletionAllocations(t *testing.T) {
+	a := command.New("shop")
+	for n := range 100 {
+		a.Add(&benchmarkCmd{name: fmt.Sprintf("job:%d", n)})
+	}
+	ctx := t.Context()
+	words := []string{"job:99", "--output", "j"}
+	if allocs := testing.AllocsPerRun(100, func() {
+		if _, err := a.Complete(ctx, words); err != nil {
+			t.Fatal(err)
+		}
+	}); allocs > 20 {
+		t.Fatalf("flag completion used %.0f allocations, budget is 20", allocs)
+	}
+}

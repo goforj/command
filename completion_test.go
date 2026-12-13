@@ -71,32 +71,33 @@ func TestComplete(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := complete(h, tc.words, nil); !reflect.DeepEqual(got, tc.want) {
+			if got := h.Complete(tc.words); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %#v, want %#v", got, tc.want)
 			}
 		})
 	}
 }
 
-// TestCompleteDynamic ensures callbacks receive canonical paths and safe values survive filtering.
+// TestCompleteDynamic ensures callbacks receive the selected command and safe values survive filtering.
 func TestCompleteDynamic(t *testing.T) {
 	h := Help{Path: "tool run", Flags: []Input{{Name: "item", Choices: []string{"static"}}}}
-	dynamic := func(path, name string, positional bool) []string {
-		if positional || path != "tool run" || name != "item" {
-			t.Fatalf("callback: %q %q", path, name)
+	live := &node{cmd: &Command{meta: h}}
+	dynamic := func(selected *node, name string, positional bool) []string {
+		if positional || selected != live || name != "item" {
+			t.Fatalf("callback: %p %q", selected, name)
 		}
 		return []string{"static", "dynamic", "", "bad\nline", "bad\ttab", "bad\rreturn", "with space", "\x1bescape"}
 	}
 	want := []string{"dynamic", "static", "with space"}
-	if got := complete(h, []string{"--item", ""}, dynamic); !reflect.DeepEqual(got, want) {
+	if got := h.complete([]string{"--item", ""}, live, dynamic); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v", got)
 	}
 	h.Flags[0].Sensitive = true
-	if got := complete(h, []string{"--item", ""}, func(string, string, bool) []string { t.Fatal("sensitive callback called"); return nil }); len(got) != 0 {
+	if got := h.complete([]string{"--item", ""}, live, func(*node, string, bool) []string { t.Fatal("sensitive callback called"); return nil }); len(got) != 0 {
 		t.Fatal(got)
 	}
 	h = Help{Args: []Input{{Name: "private", Hidden: true, Choices: []string{"secret"}}}}
-	if got := complete(h, nil, nil); len(got) != 0 {
+	if got := h.Complete(nil); len(got) != 0 {
 		t.Fatal(got)
 	}
 }
@@ -143,11 +144,33 @@ func TestBashCompletionScript(t *testing.T) {
 func TestCompletionPassthrough(t *testing.T) {
 	h := Help{Flags: []Input{{Name: "root"}}, Args: []Input{{Name: "args", Variadic: true, Passthrough: true}}}
 	for _, words := range [][]string{{"child", "--r"}, {"--foreign", "--r"}, {"--", "--r"}, {"--root", "dir", "child", "--r"}} {
-		if got := complete(h, words, nil); len(got) != 0 {
+		if got := h.Complete(words); len(got) != 0 {
 			t.Errorf("forwarded %v returned %v", words, got)
 		}
 	}
-	if got := complete(h, []string{"--root", "dir", "--r"}, nil); !reflect.DeepEqual(got, []string{"--root"}) {
+	if got := h.Complete([]string{"--root", "dir", "--r"}); !reflect.DeepEqual(got, []string{"--root"}) {
 		t.Fatal(got)
+	}
+}
+
+// TestCompletionParity checks the live index and detached help against the same registered grammar.
+func TestCompletionParity(t *testing.T) {
+	app := New("shop")
+	visible, hidden := &appTestCommand{}, &appTestCommand{}
+	visible.declaration = func(c *Command) {
+		c.Name("import").Alias("load")
+		c.Flag(&visible.A).Name("format").Short('f').In("csv", "json")
+	}
+	hidden.declaration = func(c *Command) { c.Name("internal").Hidden() }
+	app.Add(visible, hidden)
+	h, err := app.Describe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, words := range [][]string{{""}, {"lo"}, {"load", "--"}, {"import", "--format", "j"}, {"load", "-f", ""}, {"load", "--format=c"}, {"unknown", ""}} {
+		got, err := app.Complete(t.Context(), words)
+		if want := h.Complete(words); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%v: got %v, want %v, err %v", words, got, want, err)
+		}
 	}
 }

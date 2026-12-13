@@ -155,12 +155,12 @@ func (c *Command) indexFields(v reflect.Value) {
 			c.indexFields(f)
 			continue
 		}
-		c.fields[f.Addr().Interface()] = kebab(sf.Name)
+		c.fields[f.Addr().Interface()] = InputName(sf.Name)
 	}
 }
 
-// kebab splits acronym boundaries and digit runs consistently for help and parsing.
-func kebab(name string) string {
+// InputName returns the default CLI spelling for a Go field name, such as HTTP2Port to http-2-port.
+func InputName(name string) string {
 	var b strings.Builder
 	r := []rune(name)
 	for i, ch := range r {
