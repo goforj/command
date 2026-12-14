@@ -7,6 +7,10 @@
 
 <p align="center">
   <a href="https://github.com/goforj/command/actions/workflows/test.yml"><img src="https://github.com/goforj/command/actions/workflows/test.yml/badge.svg?branch=main" alt="CI"></a>
+<!-- goforj:release-badges:start -->
+  <a href="https://github.com/goforj/command/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgoforj%2Fcommand%2Frelease-badges%2Frelease.json&amp;query=%24.count&amp;label=releases&amp;color=blue" alt="Published GitHub release count"></a>
+  <a href="https://github.com/goforj/command/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgoforj%2Fcommand%2Frelease-badges%2Frelease.json&amp;query=%24.display&amp;label=version&amp;color=blue" alt="Latest published release or module tag"></a>
+<!-- goforj:release-badges:end -->
   <a href="https://codecov.io/gh/goforj/command"><img src="https://codecov.io/gh/goforj/command/branch/main/graph/badge.svg?flag=unit" alt="Unit coverage"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27-007d9c?logo=go&logoColor=white" alt="Go 1.27"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-385168" alt="MIT license"></a>
